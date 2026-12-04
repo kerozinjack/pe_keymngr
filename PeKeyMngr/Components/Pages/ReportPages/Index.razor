@@ -1,0 +1,308 @@
+@page "/reports"
+@rendermode InteractiveServer
+@using System.Globalization
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.EntityFrameworkCore
+@using PeKeyMngr.Data
+@attribute [Authorize(Policy = "CanAccessOperationsDirectorPages")]
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject ILogger<Index> Logger
+
+<PageTitle>Riportok</PageTitle>
+
+<div class="container py-4">
+    <div class="mb-4">
+        <h2 class="mb-1">Riportok</h2>
+        <p class="text-muted mb-0">Forgalom és teremkihasználtság áttekintése.</p>
+    </div>
+
+    <div class="card shadow-sm mb-3">
+        <div class="card-body">
+            <div class="row g-3 align-items-end">
+                <div class="col-12 col-md-4">
+                    <div class="btn-group w-100" role="group" aria-label="Riport időszaka">
+                        <button type="button" class="btn @(weekly ? "btn-outline-primary" : "btn-primary")"
+                                disabled="@isLoading" @onclick="() => ChangePeriodAsync(false)">Napi riport</button>
+                        <button type="button" class="btn @(weekly ? "btn-primary" : "btn-outline-primary")"
+                                disabled="@isLoading" @onclick="() => ChangePeriodAsync(true)">Heti riport</button>
+                    </div>
+                </div>
+                <div class="col-12 col-md-3">
+                    <label for="reportDate" class="form-label">Dátum</label>
+                    <input id="reportDate" type="date" class="form-control" disabled="@isLoading"
+                           @bind="selectedDate" @bind:format="yyyy-MM-dd" @bind:after="LoadAsync" />
+                </div>
+                <div class="col-12 col-md-5">
+                    <label for="reportRoom" class="form-label">Terem</label>
+                    <select id="reportRoom" class="form-select" disabled="@isLoading"
+                            @bind="selectedRoom" @bind:after="LoadAsync">
+                        <option value="">Minden terem</option>
+                        @foreach (ReportRoom room in rooms)
+                        {
+                            <option value="@room.Id">@room.Name</option>
+                        }
+                    </select>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @if (errorMessage is not null)
+    {
+        <div class="alert alert-danger" role="alert">@errorMessage</div>
+        <button type="button" class="btn btn-outline-secondary" @onclick="LoadAsync">Újrapróbálás</button>
+    }
+    else if (isLoading || report is null)
+    {
+        <p>Riport betöltése...</p>
+    }
+    else
+    {
+        <p class="text-muted">
+            Időszak: @report.Start.ToString("yyyy.MM.dd.") – @report.End.AddDays(-1).ToString("yyyy.MM.dd.")
+        </p>
+        <div class="row g-3 mb-4">
+            <div class="col-12 col-sm-6 col-xl">
+                <div class="card shadow-sm h-100">
+                    <div class="card-body">
+                        <div class="text-muted">Összes foglalás</div>
+                        <div class="fs-3 fw-semibold">@report.Reservations</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-12 col-sm-6 col-xl">
+                <div class="card shadow-sm h-100">
+                    <div class="card-body">
+                        <div class="text-muted">Átlagos kihasználtság</div>
+                        <div class="fs-3 fw-semibold">@Format(report.AverageUtilization)%</div>
+                        <div class="small text-muted">Rendelkezésre álló idő alapján</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-12 col-sm-6 col-xl">
+                <div class="card shadow-sm h-100">
+                    <div class="card-body">
+                        <div class="text-muted">Karbantartás</div>
+                        <div class="fs-3 fw-semibold">@Format(report.MaintenanceHours) óra</div>
+                        <div class="small text-muted">Érintett termek üzemidejében</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-12 col-sm-6 col-xl">
+                <div class="card shadow-sm h-100 border-danger">
+                    <div class="card-body">
+                        <div class="text-muted">No-show események</div>
+                        <div class="fs-3 fw-semibold text-danger">@report.NoShows</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-12 col-sm-6 col-xl">
+                <div class="card shadow-sm h-100 @(report.KeysOut > 0 ? "border-danger" : "")">
+                    <div class="card-body">
+                        <div class="text-muted">Kint lévő kulcsok</div>
+                        <div class="fs-3 fw-semibold @(report.KeysOut > 0 ? "text-danger" : "")">@report.KeysOut</div>
+                        <div class="small text-muted">Jelenlegi állapot</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card shadow-sm mb-4">
+            <div class="card-body">
+                <h4>Forgalmi kimutatás</h4>
+                <div class="row g-3 mb-4">
+                    <div class="col-sm-4">Kiadott kulcsok: <strong>@report.Checkouts</strong></div>
+                    <div class="col-sm-4">Visszavett kulcsok: <strong>@report.Returns</strong></div>
+                    <div class="col-sm-4">Új hibajegyek: <strong>@report.IssueTickets</strong></div>
+                </div>
+                <div class="d-flex flex-wrap align-items-center gap-3 small text-muted mb-3">
+                    <span class="d-inline-flex align-items-center gap-1">
+                        <span class="d-inline-block rounded-1 border border-dark-subtle bg-primary"
+                              style="width: 14px; height: 14px;"></span>
+                        Kiadás
+                    </span>
+                    <span class="d-inline-flex align-items-center gap-1">
+                        <span class="d-inline-block rounded-1 border border-dark-subtle bg-success"
+                              style="width: 14px; height: 14px;"></span>
+                        Visszavétel
+                    </span>
+                </div>
+                @foreach (TrafficBucket bucket in report.Traffic)
+                {
+                    <div class="row align-items-center g-2 mb-2">
+                        <div class="col-3 col-md-2 text-capitalize">@bucket.Label</div>
+                        <div class="col-9 col-md-10">
+                            <div class="d-flex align-items-center gap-2">
+                                <div class="flex-grow-1 bg-light">
+                                    <div class="bg-primary"
+                                         style="height: 0.6rem; width: @BarWidth(bucket.Checkouts, report.Traffic)%">
+                                    </div>
+                                </div>
+                                <span class="small">@bucket.Checkouts</span>
+                            </div>
+                            <div class="d-flex align-items-center gap-2 mt-1">
+                                <div class="flex-grow-1 bg-light">
+                                    <div class="bg-success"
+                                         style="height: 0.6rem; width: @BarWidth(bucket.Returns, report.Traffic)%">
+                                    </div>
+                                </div>
+                                <span class="small">@bucket.Returns</span>
+                            </div>
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+
+        <div class="card shadow-sm">
+            <div class="card-body">
+                <h4>Teremkihasználtsági statisztika</h4>
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle">
+                        <thead>
+                            <tr>
+                                <th>Terem</th>
+                                <th>Összidő</th>
+                                <th>Foglalt</th>
+                                <th>Karbantartás</th>
+                                <th>No-show</th>
+                                <th>Szabad</th>
+                                <th>Kihasználtság (%)</th>
+                                <th>Vizuális megoszlás</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (RoomUtilization room in report.Rooms)
+                            {
+                                <tr>
+                                    <td>@room.RoomName</td>
+                                    <td>@Format(room.TotalHours) óra</td>
+                                    <td>@Format(room.BookedHours) óra</td>
+                                    <td>@Format(room.MaintenanceHours) óra</td>
+                                    <td>@Format(room.NoShowHours) óra</td>
+                                    <td>@Format(room.FreeHours) óra</td>
+                                    <td>@Format(room.Utilization)%</td>
+                                    <td style="min-width: 180px">
+                                        <div class="progress-stacked" aria-label="Időbeli megoszlás">
+                                            <div class="progress" role="progressbar" aria-label="Foglalt"
+                                                 aria-valuenow="@Number(room.BookedHours)"
+                                                 aria-valuemin="0" aria-valuemax="@Number(room.TotalHours)"
+                                                 style="width: @Percent(room.BookedHours, room.TotalHours)%">
+                                                <div class="progress-bar bg-success"></div>
+                                            </div>
+                                            <div class="progress" role="progressbar" aria-label="Karbantartás"
+                                                 aria-valuenow="@Number(room.MaintenanceHours)"
+                                                 aria-valuemin="0" aria-valuemax="@Number(room.TotalHours)"
+                                                 style="width: @Percent(room.MaintenanceHours, room.TotalHours)%">
+                                                <div class="progress-bar bg-secondary"></div>
+                                            </div>
+                                            <div class="progress" role="progressbar" aria-label="No-show"
+                                                 aria-valuenow="@Number(room.NoShowHours)"
+                                                 aria-valuemin="0" aria-valuemax="@Number(room.TotalHours)"
+                                                 style="width: @Percent(room.NoShowHours, room.TotalHours)%">
+                                                <div class="progress-bar bg-danger"></div>
+                                            </div>
+                                            <div class="progress" role="progressbar" aria-label="Szabad"
+                                                 aria-valuenow="@Number(room.FreeHours)"
+                                                 aria-valuemin="0" aria-valuemax="@Number(room.TotalHours)"
+                                                 style="width: @Percent(room.FreeHours, room.TotalHours)%">
+                                                <div class="progress-bar bg-light border"></div>
+                                            </div>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                @if (report.Rooms.Count == 0)
+                {
+                    <p class="text-muted">Nincs megjeleníthető terem.</p>
+                }
+                <div class="d-flex flex-wrap align-items-center gap-3 small text-muted mb-0">
+                    <span class="d-inline-flex align-items-center gap-1">
+                        <span class="d-inline-block rounded-1 border border-dark-subtle bg-success"
+                              style="width: 14px; height: 14px;"></span>
+                        Foglalt
+                    </span>
+                    <span class="d-inline-flex align-items-center gap-1">
+                        <span class="d-inline-block rounded-1 border border-dark-subtle bg-secondary"
+                              style="width: 14px; height: 14px;"></span>
+                        Karbantartás
+                    </span>
+                    <span class="d-inline-flex align-items-center gap-1">
+                        <span class="d-inline-block rounded-1 border border-dark-subtle bg-danger"
+                              style="width: 14px; height: 14px;"></span>
+                        No-show
+                    </span>
+                    <span class="d-inline-flex align-items-center gap-1">
+                        <span class="d-inline-block rounded-1 border border-dark-subtle bg-light"
+                              style="width: 14px; height: 14px;"></span>
+                        Szabad
+                    </span>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private DateTime selectedDate = DateTime.Today;
+    private string selectedRoom = string.Empty;
+    private bool weekly;
+    private bool isLoading;
+    private string? errorMessage;
+    private List<ReportRoom> rooms = [];
+    private TrafficReport? report;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task ChangePeriodAsync(bool value)
+    {
+        weekly = value;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+        try
+        {
+            await using ApplicationDbContext context = await DbFactory.CreateDbContextAsync();
+            rooms = await context.Rooms.AsNoTracking().OrderBy(room => room.Building)
+                .ThenBy(room => room.Floor).ThenBy(room => room.RoomName)
+                .Select(room => new ReportRoom(
+                    room.RoomId, room.Building + " / " + room.Floor + " / " + room.RoomName))
+                .ToListAsync();
+            Guid? roomId = string.IsNullOrEmpty(selectedRoom) ? null : Guid.Parse(selectedRoom);
+            report = await ReportQuery.GetAsync(context, selectedDate, weekly, roomId);
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "Failed to load reports.");
+            report = null;
+            errorMessage = "Nem sikerült betölteni a riportot. Próbálja újra.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private static string Format(double value) =>
+        value.ToString("0.##", CultureInfo.GetCultureInfo("hu-HU"));
+    private static string Number(double value) =>
+        value.ToString("0.####", CultureInfo.InvariantCulture);
+    private static string Percent(double value, double total) =>
+        Number(total > 0 ? value / total * 100 : 0);
+    private static string BarWidth(int value, IReadOnlyList<TrafficBucket> buckets)
+    {
+        int max = buckets.SelectMany(bucket => new[] { bucket.Checkouts, bucket.Returns })
+            .DefaultIfEmpty(0).Max();
+        return Percent(value, max);
+    }
+}
