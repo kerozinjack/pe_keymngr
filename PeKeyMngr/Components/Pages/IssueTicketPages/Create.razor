@@ -37,12 +37,6 @@
                             <ValidationSummary class="text-danger" role="alert" />
 
                             <div class="mb-3">
-                                <label for="timestamp" class="form-label">Bejelentés időpontja</label>
-                                <InputDate id="timestamp" @bind-Value="IssueTicket.Timestamp" class="form-control" />
-                                <ValidationMessage For="() => IssueTicket.Timestamp" class="text-danger" />
-                            </div>
-
-                            <div class="mb-3">
                                 <label for="issuedescription" class="form-label">Hiba leírása</label>
                                 <InputText id="issuedescription" @bind-Value="IssueTicket.IssueDescription" class="form-control" />
                                 <ValidationMessage For="() => IssueTicket.IssueDescription" class="text-danger" />
@@ -111,6 +105,7 @@
             return;
         }
         
+        ticket.Timestamp = DateTime.Now;
         context.IssueTickets.Add(ticket);
         await context.SaveChangesAsync();
         NavigationManager.NavigateTo("/issuetickets");
