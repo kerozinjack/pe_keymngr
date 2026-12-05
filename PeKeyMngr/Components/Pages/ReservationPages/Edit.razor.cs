@@ -268,6 +268,19 @@ namespace PeKeyMngr.Components.Pages.ReservationPages
                     return;
                 }
 
+                Reservation? teacherConflict = await TeacherReservationConflictQuery.FindConflictAsync(context, userId, start, end, reservationId);
+
+                if (teacherConflict != null)
+                {
+                    ErrorMessage =
+                        $"A kiválasztott időszak ütközik egy meglévő foglalásával: " +
+                        $"{teacherConflict.Room.RoomName} " +
+                        $"({teacherConflict.StartTime:yyyy.MM.dd. HH:mm}–" +
+                        $"{teacherConflict.EndTime:HH:mm}).";
+
+                    return;
+                }
+
                 bool maintenanceConflict = await context.MaintenanceWindows.AnyAsync(maintenance =>
                     maintenance.StartTime < end &&
                     maintenance.EndTime > start &&
