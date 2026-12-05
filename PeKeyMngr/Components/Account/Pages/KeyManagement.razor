@@ -469,7 +469,7 @@
         .Where(room => selectedBuilding.Length == 0 || room.Building == selectedBuilding)
         .Select(room => room.Floor)
         .Distinct(StringComparer.CurrentCultureIgnoreCase)
-        .OrderBy(floor => floor, StringComparer.CurrentCultureIgnoreCase)
+        .OrderBy(floor => floor, FloorOrdering.Ascending)
         .ToList();
 
     private List<RoomOption> FilteredRooms => roomCards
@@ -772,7 +772,7 @@
             .GroupBy(reservation => reservation.RoomId)
             .Select(ToRoomOption)
             .OrderBy(room => room.Building)
-            .ThenBy(room => room.Floor)
+            .ThenBy(room => room.Floor, FloorOrdering.Ascending)
             .ThenBy(room => room.DisplayName)
             .ToList();
 
