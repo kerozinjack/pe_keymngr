@@ -46,12 +46,6 @@
                             <input type="hidden" name="IssueTicket.TicketId" value="@IssueTicket.TicketId" />
 
                             <div class="mb-3">
-                                <label for="timestamp" class="form-label">Bejelentés időpontja</label>
-                                <InputDate id="timestamp" @bind-Value="IssueTicket.Timestamp" class="form-control" />
-                                <ValidationMessage For="() => IssueTicket.Timestamp" class="text-danger" />
-                            </div>
-
-                            <div class="mb-3">
                                 <label for="issuedescription" class="form-label">Hiba leírása</label>
                                 <InputText id="issuedescription" @bind-Value="IssueTicket.IssueDescription" class="form-control" />
                                 <ValidationMessage For="() => IssueTicket.IssueDescription" class="text-danger" />
@@ -140,9 +134,9 @@
         {
             OriginalIssueTicket.AffectedRoom = AffRoom;
         }
-        OriginalIssueTicket.Timestamp = IssueTicket.Timestamp;
         OriginalIssueTicket.IssueDescription = IssueTicket.IssueDescription;
         context.Attach(OriginalIssueTicket!).State = EntityState.Modified;
+        context.Entry(OriginalIssueTicket).Property(ticket => ticket.Timestamp).IsModified = false;
 
         try
         {
