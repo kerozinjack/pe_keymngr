@@ -52,6 +52,19 @@ namespace PeKeyMngr.Data
         protected override void OnModelCreating(ModelBuilder builder)
         {
             base.OnModelCreating(builder);
+            builder.Entity<ApplicationUser>()
+                .HasMany(u => u.Roles)
+                .WithMany()
+                .UsingEntity<Dictionary<string, object>>(
+                    "UserRole",
+                    role => role.HasOne<Role>().WithMany().HasForeignKey("RoleId"),
+                    user => user.HasOne<ApplicationUser>().WithMany().HasForeignKey("UserId"),
+                    join =>
+                    {
+                        join.ToTable("UserRole");
+                        join.HasKey("UserId", "RoleId");
+                    }
+            );
             builder.Entity<Key>()
                 .HasMany(k => k.RequiredRoles)
                 .WithMany()
