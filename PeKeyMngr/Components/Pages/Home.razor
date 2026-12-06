@@ -1068,7 +1068,7 @@
                 .GroupBy(row => row.RoomId)
                 .Select(group => group.OrderByDescending(row => row.EndTime).First())
                 .OrderBy(row => row.Building)
-                .ThenBy(row => row.Floor)
+                .ThenBy(row => row.Floor, FloorOrdering.Ascending)
                 .ThenBy(row => row.RoomName)
                 .ToList();
 

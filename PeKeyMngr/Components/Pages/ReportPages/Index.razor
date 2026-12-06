@@ -273,11 +273,15 @@
         try
         {
             await using ApplicationDbContext context = await DbFactory.CreateDbContextAsync();
-            rooms = await context.Rooms.AsNoTracking().OrderBy(room => room.Building)
-                .ThenBy(room => room.Floor).ThenBy(room => room.RoomName)
+            rooms = (await context.Rooms.AsNoTracking()
+                .Select(room => new { room.RoomId, room.Building, room.Floor, room.RoomName })
+                .ToListAsync())
+                .OrderBy(room => room.Building)
+                .ThenBy(room => room.Floor, FloorOrdering.Ascending)
+                .ThenBy(room => room.RoomName)
                 .Select(room => new ReportRoom(
                     room.RoomId, room.Building + " / " + room.Floor + " / " + room.RoomName))
-                .ToListAsync();
+                .ToList();
             Guid? roomId = string.IsNullOrEmpty(selectedRoom) ? null : Guid.Parse(selectedRoom);
             report = await ReportQuery.GetAsync(context, selectedDate, weekly, roomId);
         }

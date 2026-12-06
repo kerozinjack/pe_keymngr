@@ -1,4 +1,5 @@
 @using PeKeyMngr.Models
+@using PeKeyMngr.Data
 
 <section class="card border-0 shadow-sm mb-4">
     <div class="card-body">
@@ -55,7 +56,7 @@
             <div class="booking-building-visual">
                 <div class="booking-building-top"></div>
                 <div class="booking-floor-list">
-                    @foreach (var floor in Floors.AsEnumerable().Reverse())
+                @foreach (FloorOption floor in Floors.OrderByDescending(option => option.Building).ThenBy(option => option.Floor, FloorOrdering.Descending))
                     {
                         <button type="button"
                                 class="booking-floor-button @(SelectedFloorKey == floor.Key ? "selected" : "")"
@@ -145,6 +146,8 @@
     private List<FloorOption> Floors =>
         Rooms.Select(option => new FloorOption(option.Room.Building, option.Room.Floor))
             .Distinct()
+            .OrderBy(floor => floor.Building)
+            .ThenBy(floor => floor.Floor, FloorOrdering.Ascending)
             .ToList();
 
     private FloorOption? SelectedFloor =>

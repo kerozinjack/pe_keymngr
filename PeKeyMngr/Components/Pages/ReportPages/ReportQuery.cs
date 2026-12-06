@@ -42,10 +42,11 @@ namespace PeKeyMngr.Components.Pages.ReportPages
                 roomQuery = roomQuery.Where(room => room.RoomId == roomId.Value);
             }
 
-            List<Room> rooms = await roomQuery.OrderBy(room => room.Building)
-                .ThenBy(room => room.Floor)
+            List<Room> rooms = (await roomQuery.ToListAsync())
+                .OrderBy(room => room.Building)
+                .ThenBy(room => room.Floor, FloorOrdering.Ascending)
                 .ThenBy(room => room.RoomName)
-                .ToListAsync();
+                .ToList();
             List<Guid> roomIds = rooms.Select(room => room.RoomId).ToList();
             List<Reservation> reservations = await context.Reservations.AsNoTracking()
                 .Include(reservation => reservation.Room)

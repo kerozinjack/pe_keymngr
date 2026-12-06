@@ -42,7 +42,7 @@
                 <div class="building-visual">
                     <div class="building-top"></div>
                     <div class="building-floors">
-                        @foreach (FloorInfo floor in Floors.AsEnumerable().Reverse())
+                        @foreach (FloorInfo floor in Floors)
                         {
                             <button type="button"
                                     class="floor-button @(SelectedFloor == floor ? "selected" : "")"
@@ -136,8 +136,7 @@
                 .AsNoTracking()
                 .Include(room => room.Equipments)
                 .Where(room => room.Building == "I")
-                .OrderBy(room => room.Floor)
-                .ThenBy(room => room.RoomName)
+                .OrderBy(room => room.RoomName)
                 .ToListAsync();
 
             var reservations = await context.Reservations
@@ -186,6 +185,7 @@
                             status,
                             isReserved ? reservedUntil : null);
                     }).ToList()))
+                    .OrderBy(floor => floor.Floor, FloorOrdering.Descending)
                 .ToList();
 
             SelectedFloor = SelectedFloor is FloorInfo selectedFloor
