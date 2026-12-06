@@ -71,68 +71,138 @@
                 <!-- OKTATÓ -->
                 @if (SelectedRole == "Oktató / Igénylő")
                 {
-                    <!-- A BEJELENTKEZETT OKTATÓ MAI FOGLALÁSAI -->
                     <div class="col-12">
-                        <div class="card shadow-sm border-0">
-                            <div class="card-header bg-body border-bottom py-3 px-4">
-                                <h5 class="fw-bold mb-0">Mai foglalásaim</h5>
+                        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
+                            <div>
+                                <h4 class="fw-bold mb-1">Oktatói áttekintés</h4>
+                                <p class="text-muted mb-0">Saját teremfoglalások és a következő teendők.</p>
                             </div>
-                            <div class="card-body p-0">
-                                @if (TeacherScheduleError is not null)
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                @if (LastTeacherDashboardUpdate is DateTime updated)
                                 {
-                                    <div class="alert alert-danger m-3" role="alert">@TeacherScheduleError</div>
+                                    <span class="text-muted small">Frissítve: @updated.ToString("yyyy.MM.dd. HH:mm:ss")</span>
                                 }
-                                else if (TodayTeacherReservations.Count == 0)
+                                <button type="button" class="btn btn-outline-secondary" disabled="@IsTeacherDashboardLoading" @onclick="LoadTeacherDashboardAsync">
+                                    @(IsTeacherDashboardLoading ? "Frissítés..." : "Adatok frissítése")
+                                </button>
+                                <a href="/reservations/booking" class="btn btn-primary">Új foglalás</a>
+                                <a href="/reservations" class="btn btn-outline-primary">Foglalásaim</a>
+                            </div>
+                        </div>
+                        @if (IsTeacherDashboardLoading)
+                        {
+                            <div class="alert alert-info" role="status">Foglalások betöltése...</div>
+                        }
+                        else if (TeacherScheduleError is not null)
+                        {
+                            <div class="alert alert-danger" role="alert">@TeacherScheduleError</div>
+                        }
+                        else if (LastTeacherDashboardUpdate is DateTime now)
+                        {
+                            <div class="row row-cols-1 row-cols-sm-2 row-cols-xl-4 g-3 mb-4">
+                                @foreach (var metric in new[] {
+                                    (Label: "Mai foglalások", Count: TodayTeacherReservations.Count, Color: "primary"),
+                                    (Label: "Folyamatban", Count: TodayTeacherReservations.Count(r => !r.IsNoShow && r.StartTime <= now && r.EndTime > now), Color: "success"),
+                                    (Label: "Ma hátralévő", Count: TodayTeacherReservations.Count(r => !r.IsNoShow && r.StartTime > now), Color: "primary"),
+                                    (Label: "Heti foglalások", Count: TeacherWeekReservationCount, Color: "secondary") })
                                 {
-                                    <div class="text-muted py-4 px-4">Ma nincs foglalása.</div>
-                                }
-                                else
-                                {
-                                    <div class="table-responsive">
-                                        <table class="table table-hover align-middle mb-0">
-                                            <thead class="table-light">
-                                                <tr>
-                                                    <th class="ps-4" scope="col">Terem</th>
-                                                    <th scope="col">Épület</th>
-                                                    <th scope="col">Kezdés</th>
-                                                    <th scope="col">Befejezés</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody>
-                                                @foreach (TeacherReservationRow reservation in TodayTeacherReservations)
-                                                {
-                                                    <tr @key="reservation.ReservationId">
-                                                        <td class="ps-4">@reservation.RoomName</td>
-                                                        <td>@reservation.Building</td>
-                                                        <td>@reservation.StartTime.ToString("yyyy.MM.dd. HH:mm")</td>
-                                                        <td>@reservation.EndTime.ToString("yyyy.MM.dd. HH:mm")</td>
-                                                    </tr>
-                                                }
-                                            </tbody>
-                                        </table>
+                                    <div class="col">
+                                        <div class="card h-100 shadow-sm border-0">
+                                            <div class="@($"card-body p-3 border-start border-4 border-{metric.Color} rounded")">
+                                                <div class="text-muted small mb-2">@metric.Label</div>
+                                                <div class="fs-3 fw-bold">@metric.Count</div>
+                                            </div>
+                                        </div>
                                     </div>
                                 }
                             </div>
-                        </div>
-                    </div>
-
-                    <div class="col-12 col-md-6 col-xl-4">
-                        <div class="card h-100 shadow-sm border-0">
-                            <div class="card-body p-4">
-                                <p class="text-muted small mb-4">
-                                    Termek és idősávok foglalása, valamint speciális igények megadása.
-                                </p>
-
-                                <div class="d-grid gap-2">
-                                    <a href="/reservations" class="btn btn-outline-primary">
-                                        Foglalások megtekintése
-                                    </a>
-                                    <a href="/reservations/booking" class="btn btn-outline-primary">
-                                        Új foglalás
-                                    </a>
+                            <div class="card shadow-sm border-0 mb-4">
+                                <div class="card-body p-4">
+                                    <h5 class="fw-bold mb-2">Következő foglalás</h5>
+                                    @if (UpcomingTeacherReservations.FirstOrDefault() is TeacherReservationRow next)
+                                    {
+                                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+                                            <div>
+                                                <div class="fw-semibold">@next.Building épület · @next.Floor · @next.RoomName</div>
+                                                <div class="text-muted">@next.StartTime.ToString("yyyy.MM.dd. HH:mm") – @next.EndTime.ToString("yyyy.MM.dd. HH:mm")</div>
+                                            </div>
+                                            <a class="btn btn-outline-primary" href="@TeacherReservationDetailsUrl(next)">Részletek</a>
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <p class="text-muted mb-0">Nincs közelgő foglalása.</p>
+                                    }
                                 </div>
                             </div>
-                        </div>
+                            <div class="card shadow-sm border-0 mb-4">
+                                <div class="card-header bg-body border-bottom py-3 px-4">
+                                    <h5 class="fw-bold mb-0">Mai foglalásaim</h5>
+                                </div>
+                                <div class="card-body p-0">
+                                    @if (TodayTeacherReservations.Count == 0)
+                                    {
+                                        <p class="text-muted p-4 mb-0">Ma nincs foglalása.</p>
+                                    }
+                                    else
+                                    {
+                                        <div class="table-responsive">
+                                            <table class="table table-hover align-middle mb-0">
+                                                <thead class="table-light"><tr><th scope="col" class="ps-4">Terem</th><th scope="col">Épület / szint</th><th scope="col">Kezdés</th><th scope="col">Befejezés</th><th scope="col">Állapot</th><th scope="col">Művelet</th></tr></thead>
+                                                <tbody>
+                                                    @foreach (var row in TodayTeacherReservations)
+                                                    {
+                                                        var status = GetTeacherReservationStatus(row, now);
+                                                        <tr @key="row.ReservationId">
+                                                            <td class="ps-4">@row.RoomName</td>
+                                                            <td>@row.Building / @row.Floor</td>
+                                                            <td>@row.StartTime.ToString("MM.dd. HH:mm")</td>
+                                                            <td>@row.EndTime.ToString("MM.dd. HH:mm")</td>
+                                                            <td><span class="badge @status.Css">@status.Label</span></td>
+                                                            <td><a class="btn btn-sm btn-outline-primary" href="@TeacherReservationDetailsUrl(row)">Részletek</a></td>
+                                                        </tr>
+                                                    }
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+                            <div class="card shadow-sm border-0">
+                                <div class="card-header bg-body border-bottom py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                    <h5 class="fw-bold mb-0">Közelgő foglalások</h5>
+                                    <a href="/reservations" class="btn btn-sm btn-outline-primary">Összes foglalás</a>
+                                </div>
+                                <div class="card-body p-0">
+                                    @if (UpcomingTeacherReservations.Count == 0)
+                                    {
+                                        <p class="text-muted p-4 mb-0">Nincs jövőbeli foglalása.</p>
+                                    }
+                                    else
+                                    {
+                                        <div class="table-responsive">
+                                            <table class="table table-hover align-middle mb-0">
+                                                <thead class="table-light"><tr><th scope="col" class="ps-4">Terem</th><th scope="col">Épület / szint</th><th scope="col">Kezdés</th><th scope="col">Befejezés</th><th scope="col">Művelet</th></tr></thead>
+                                                <tbody>
+                                                    @foreach (var row in UpcomingTeacherReservations)
+                                                    {
+                                                        <tr @key="row.ReservationId">
+                                                            <td class="ps-4">@row.RoomName</td>
+                                                            <td>@row.Building / @row.Floor</td>
+                                                            <td>@row.StartTime.ToString("yyyy.MM.dd. HH:mm")</td>
+                                                            <td>@row.EndTime.ToString("yyyy.MM.dd. HH:mm")</td>
+                                                            <td><a class="btn btn-sm btn-outline-primary" href="@TeacherReservationDetailsUrl(row)">Részletek</a></td>
+                                                        </tr>
+                                                    }
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                        <div class="px-4 py-2 text-muted small">Legfeljebb az öt következő foglalás.</div>
+                                    }
+                                </div>
+                            </div>
+                            <p class="text-muted small mt-3 mb-0">A heti számláló hétfőtől vasárnapig értendő. A mai és heti összesítés a meg nem jelent foglalásokat is tartalmazza. Az állapotok a foglalási időpontokon alapulnak, nem igazolják a tényleges jelenlétet.</p>
+                        }
                     </div>
                 }
 
@@ -714,16 +784,15 @@
     private string? ActualRole { get; set; }
     private string? SelectedRole { get; set; }
 
-    // portás kezdőlap
     // Csak az oktató kezdőlapjára vonatkozó, megjelenítési adatok.
-    private sealed record TeacherReservationRow(
-        Guid ReservationId,
-        string RoomName,
-        string Building,
-        DateTime StartTime,
-        DateTime EndTime);
+    private sealed record TeacherReservationRow(Guid ReservationId, string RoomName, string Building,
+        string Floor, DateTime StartTime, DateTime EndTime, bool IsNoShow);
 
     private List<TeacherReservationRow> TodayTeacherReservations { get; set; } = [];
+    private List<TeacherReservationRow> UpcomingTeacherReservations { get; set; } = [];
+    private int TeacherWeekReservationCount { get; set; }
+    private DateTime? LastTeacherDashboardUpdate { get; set; }
+    private bool IsTeacherDashboardLoading { get; set; }
     private string? TeacherScheduleError { get; set; }
 
     // Csak a portás kezdőlapjára vonatkozó, megjelenítési adatok.
@@ -806,43 +875,17 @@
                     : roles.Contains("janitor") ? "Portás / Operátor"
                     : roles.Contains("Operations Director") ? "Üzemeltetési igazgató"
                     : null;
-
-                // Csak a bejelentkezett oktató mai napon kezdődő foglalásait töltjük be.
-                if (ActualRole == "Oktató / Igénylő")
-                {
-                    try
-                    {
-                        DateTime today = DateTime.Today;
-                        DateTime tomorrow = today.AddDays(1);
-                        TodayTeacherReservations = await db.Reservations
-                            .AsNoTracking()
-                            .Where(reservation =>
-                                reservation.RequestedBy.Id == userId &&
-                                reservation.StartTime >= today &&
-                                reservation.StartTime < tomorrow)
-                            .OrderBy(reservation => reservation.StartTime)
-                            .Select(reservation => new TeacherReservationRow(
-                                reservation.ReservationId,
-                                reservation.Room.RoomName,
-                                reservation.Room.Building,
-                                reservation.StartTime,
-                                reservation.EndTime))
-                            .ToListAsync();
-                    }
-                    catch (DbException exception)
-                    {
-                        // Adatbázishiba esetén nem jelenítünk meg üres foglalási listát.
-                        Logger.LogError(exception, "Failed to load today's reservations for user {UserId}", userId);
-                        TeacherScheduleError = "Nem sikerült betölteni a mai foglalásokat. Frissítse az oldalt.";
-                    }
-                }
             }
         }
 
         SelectedRole = ActualRole;
         IsRoleLoaded = true;
 
-        if (ActualRole == "Portás / Operátor")
+        if (ActualRole == "Oktató / Igénylő")
+        {
+            await LoadTeacherDashboardAsync();
+        }
+        else if (ActualRole == "Portás / Operátor")
         {
             await LoadJanitorDashboardAsync();
         }
@@ -853,6 +896,70 @@
     }
 
     private void ResetRoleSelection() => SelectedRole = ActualRole;
+
+    private async Task LoadTeacherDashboardAsync()
+    {
+        if (ActualRole != "Oktató / Igénylő" || IsTeacherDashboardLoading)
+        {
+            return;
+        }
+        IsTeacherDashboardLoading = true;
+        TeacherScheduleError = null;
+        try
+        {
+            ClaimsPrincipal? principal = AuthenticationStateTask is null
+                ? null
+                : (await AuthenticationStateTask).User;
+            string? userId = principal?.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (principal?.Identity?.IsAuthenticated != true || string.IsNullOrWhiteSpace(userId))
+            {
+                TeacherScheduleError = "A felhasználó nem azonosítható.";
+                return;
+            }
+
+            DateTime now = DateTime.Now;
+            DateTime today = now.Date;
+            DateTime tomorrow = today.AddDays(1);
+            DateTime weekStart = today.AddDays(-((int)today.DayOfWeek + 6) % 7);
+            DateTime weekEnd = weekStart.AddDays(7);
+
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var own = db.Reservations.AsNoTracking().Where(r => r.RequestedBy.Id == userId);
+            var todayRows = await ProjectTeacherReservationRows(own.Where(r => r.StartTime < tomorrow && r.EndTime > today).OrderBy(r => r.StartTime).ThenBy(r => r.ReservationId)).ToListAsync();
+            var upcomingRows = await ProjectTeacherReservationRows(own.Where(r => !r.IsNoShow && r.StartTime > now).OrderBy(r => r.StartTime).ThenBy(r => r.ReservationId).Take(5)).ToListAsync();
+            int weekCount = await own.CountAsync(r => r.StartTime < weekEnd && r.EndTime > weekStart);
+
+            TodayTeacherReservations = todayRows;
+            UpcomingTeacherReservations = upcomingRows;
+            TeacherWeekReservationCount = weekCount;
+            LastTeacherDashboardUpdate = now;
+        }
+        catch (DbException exception)
+        {
+            Logger.LogError(exception, "Failed to load teacher dashboard");
+            TeacherScheduleError = "Nem sikerült betölteni a foglalásokat. Próbálja újra.";
+        }
+        finally
+        {
+            IsTeacherDashboardLoading = false;
+        }
+    }
+
+    private static IQueryable<TeacherReservationRow> ProjectTeacherReservationRows(IQueryable<Reservation> reservations)
+    {
+        return reservations.Select(r => new TeacherReservationRow(r.ReservationId, r.Room.RoomName,
+            r.Room.Building, r.Room.Floor, r.StartTime, r.EndTime, r.IsNoShow));
+    }
+
+    private static string TeacherReservationDetailsUrl(TeacherReservationRow row) => $"/reservations/details?reservationid={row.ReservationId}";
+
+    private static (string Label, string Css) GetTeacherReservationStatus(TeacherReservationRow row, DateTime now)
+    {
+        if (row.IsNoShow) return ("Nem jelent meg", "bg-danger");
+        if (row.EndTime <= now) return ("Lejárt", "bg-secondary");
+        if (row.StartTime <= now) return ("Folyamatban", "bg-success");
+        return ("Közelgő", "bg-primary");
+    }
 
     private async Task LoadAdminDashboardAsync()
     {
@@ -1086,7 +1193,6 @@
         }
         catch (Exception)
         {
-            // Nem mutatunk fiktív nullákat adatbázishiba esetén.
             DashboardError = "Nem sikerült betölteni a portás dashboard adatait. Próbáld újra a frissítést.";
         }
         finally
