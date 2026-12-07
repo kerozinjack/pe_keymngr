@@ -3,6 +3,7 @@
 @using System.Data
 @using Microsoft.EntityFrameworkCore
 @using Microsoft.EntityFrameworkCore.Storage
+@using PeKeyMngr.Data
 @using PeKeyMngr.Models
 @inject IDbContextFactory<PeKeyMngr.Data.ApplicationDbContext> DbFactory
 @inject NavigationManager NavigationManager
@@ -80,23 +81,25 @@
                                     Válassza ki azokat a termeket, amelyekre a karbantartás vonatkozik.
                                 </p>
 
-                                <div class="row g-2">
-                                    @foreach (KeyValuePair<Guid, string> kvp in rooms)
-                                    {
-                                        <div class="col-12 col-sm-6 col-md-4">
-                                            <div class="form-check border rounded p-3 h-100">
-                                                <input type="checkbox"
-                                                       class="form-check-input"
-                                                       id="@kvp.Key"
-                                                       disabled="@isSaving"
-                                                       @onchange="args => ToggleRoom(kvp.Key, args)"
-                                                       checked="@IsAffectedRoom(kvp.Key)" />
-                                                <label class="form-check-label ms-2" for="@kvp.Key">
-                                                    @kvp.Value
-                                                </label>
+                                <div class="border rounded p-3" style="max-height: 280px; overflow-y: auto;">
+                                    <div class="row row-cols-1 row-cols-sm-2 row-cols-md-3 g-2">
+                                        @foreach (KeyValuePair<Guid, string> kvp in rooms)
+                                        {
+                                            <div class="col">
+                                                <div class="form-check">
+                                                    <input type="checkbox"
+                                                           class="form-check-input"
+                                                           id="@kvp.Key"
+                                                           disabled="@isSaving"
+                                                           @onchange="args => ToggleRoom(kvp.Key, args)"
+                                                           checked="@IsAffectedRoom(kvp.Key)" />
+                                                    <label class="form-check-label" for="@kvp.Key">
+                                                        @kvp.Value
+                                                    </label>
+                                                </div>
                                             </div>
-                                        </div>
-                                    }
+                                        }
+                                    </div>
                                 </div>
                                 <ValidationMessage For="() => MaintenanceWindow.AffectedRooms" class="text-danger" />
                                 <ReservationConflictWarning Conflicts="conflicts" IsSaving="isSaving"
@@ -192,7 +195,9 @@
 
         editContext = new EditContext(MaintenanceWindow);
         validationMessages = new ValidationMessageStore(editContext);
-        rooms = await context.Rooms.ToDictionaryAsync(k => k.RoomId, v => v.RoomName);
+        rooms = (await context.Rooms.AsNoTracking().ToListAsync())
+            .OrderBy(r => r.Building).ThenBy(r => r.Floor, FloorOrdering.Ascending).ThenBy(r => r.RoomName)
+            .ToDictionary(k => k.RoomId, v => $"{v.RoomName} ({v.Building} / {v.Floor})");
     }
 
     // To protect from overposting attacks, enable the specific properties you want to bind to.

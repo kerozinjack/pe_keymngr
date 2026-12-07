@@ -1,6 +1,7 @@
 @page "/keys/edit"
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.EntityFrameworkCore
+@using PeKeyMngr.Data
 @using PeKeyMngr.Data.DTO
 @using PeKeyMngr.Models
 @inject IDbContextFactory<PeKeyMngr.Data.ApplicationDbContext> DbFactory
@@ -63,23 +64,38 @@
                                     Válassza ki, mely termekhez tartozzon ez a kulcs.
                                 </p>
 
-                                <div class="border rounded p-3">
-                                    @foreach (KeyValuePair<string, string> kvp in Rooms)
-                                    {
-                                        @if (kvp.Key is not null && kvp.Value is not null && Key.AssignedRoomIds is not null)
+                                <div class="form-check mb-2 pb-2 border-bottom">
+                                    <input type="checkbox"
+                                           class="form-check-input"
+                                           id="masterkey"
+                                           checked="@AllRoomsSelected"
+                                           @onchange="ToggleAllRooms" />
+                                    <label for="masterkey" class="form-check-label fw-semibold">
+                                        Mesterkulcs (összes terem kijelölése)
+                                    </label>
+                                </div>
+
+                                <div class="border rounded p-3" style="max-height: 280px; overflow-y: auto;">
+                                    <div class="row row-cols-1 row-cols-sm-2 row-cols-md-3 g-2">
+                                        @foreach (KeyValuePair<string, string> kvp in Rooms)
                                         {
-                                            <div class="form-check mb-2">
-                                                <input type="checkbox"
-                                                       class="form-check-input"
-                                                       id="@kvp.Key"
-                                                       checked="@Key.AssignedRoomIds.Any(x => x.ToString("D").ToLowerInvariant() == kvp.Key)"
-                                                       @onchange="e => ToggleRoom(kvp.Key, e)" />
-                                                <label for="@kvp.Key" class="form-check-label">
-                                                    @kvp.Value
-                                                </label>
-                                            </div>
+                                            @if (kvp.Key is not null && kvp.Value is not null && KeyDto?.AssignedRoomIds is not null)
+                                            {
+                                                <div class="col">
+                                                    <div class="form-check">
+                                                        <input type="checkbox"
+                                                               class="form-check-input"
+                                                               id="@kvp.Key"
+                                                               checked="@KeyDto.AssignedRoomIds.Any(x => x.ToString("D").ToLowerInvariant() == kvp.Key)"
+                                                               @onchange="e => ToggleRoom(kvp.Key, e)" />
+                                                        <label for="@kvp.Key" class="form-check-label">
+                                                            @kvp.Value
+                                                        </label>
+                                                    </div>
+                                                </div>
+                                            }
                                         }
-                                    }
+                                    </div>
                                 </div>
                             </div>
 
@@ -94,13 +110,13 @@
                                 <div class="border rounded p-3">
                                     @foreach (KeyValuePair<string, string> kvp in RequiredRoles)
                                     {
-                                        @if (kvp.Key is not null && kvp.Value is not null && Key.RequiredRoleIds is not null)
+                                        @if (kvp.Key is not null && kvp.Value is not null && KeyDto?.RequiredRoleIds is not null)
                                         {
                                             <div class="form-check mb-2">
                                                 <input type="checkbox"
                                                        class="form-check-input"
                                                        id="@kvp.Key"
-                                                       checked="@Key.RequiredRoleIds.Any(x => x.ToString("D").ToLowerInvariant() == kvp.Key)"
+                                                       checked="@KeyDto.RequiredRoleIds.Any(x => x.ToString("D").ToLowerInvariant() == kvp.Key)"
                                                        @onchange="e => ToggleRole(kvp.Key, e)" />
                                                 <label for="@kvp.Key" class="form-check-label">
                                                     @kvp.Value
@@ -137,6 +153,20 @@
     private KeyDto? KeyDto { get; set; }
     private Dictionary<string, string> Rooms { get; set; } = [];
     private Dictionary<string, string> RequiredRoles { get; set; } = [];
+
+    private bool AllRoomsSelected =>
+        KeyDto is not null && Rooms.Count > 0 && Rooms.Keys.All(roomId => KeyDto.AssignedRoomIds.Contains(Guid.Parse(roomId)));
+
+    private void ToggleAllRooms(ChangeEventArgs e)
+    {
+        if (KeyDto == null)
+        {
+            return;
+        }
+        KeyDto.AssignedRoomIds = e.Value is bool and true
+            ? Rooms.Keys.Select(Guid.Parse).ToList()
+            : [];
+    }
 
     private void ToggleRoom(string roomId, ChangeEventArgs e)
     {
@@ -179,7 +209,9 @@
     protected override async Task OnInitializedAsync()
     {
         using var context = DbFactory.CreateDbContext();
-        Rooms = context.Rooms.ToDictionary(k => k.RoomId.ToString("D").ToLowerInvariant(), v => v.RoomName);
+        Rooms = context.Rooms.AsNoTracking().ToList()
+            .OrderBy(r => r.Building).ThenBy(r => r.Floor, FloorOrdering.Ascending).ThenBy(r => r.RoomName)
+            .ToDictionary(k => k.RoomId.ToString("D").ToLowerInvariant(), v => $"{v.RoomName} ({v.Building} / {v.Floor})");
         RequiredRoles = context.CustomRoles.ToDictionary(k => k.RoleId.ToString("D").ToLowerInvariant(), v => v.RoleName);
         KeyDto ??= new();
         Key ??= new();
@@ -214,6 +246,7 @@
             NavigationManager.NotFound();
             return;
         }
+        existingKey.KeyName = editedKey.KeyName;
         existingKey.AssignedRooms.Clear();
         existingKey.RequiredRoles.Clear();
         existingKey.AssignedRooms.AddRange(editedKey.AssignedRooms);
