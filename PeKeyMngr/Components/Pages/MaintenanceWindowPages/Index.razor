@@ -1,84 +1,250 @@
 @page "/maintenancewindows"
+@rendermode InteractiveServer
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.EntityFrameworkCore
-@using Microsoft.AspNetCore.Components.QuickGrid
 @using PeKeyMngr.Models
 @using PeKeyMngr.Data
-@implements IAsyncDisposable
-@inject IDbContextFactory<PeKeyMngr.Data.ApplicationDbContext> DbFactory
-
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject ILogger<PeKeyMngr.Components.Pages.MaintenanceWindowPages.Index> Logger
 @attribute [Authorize(Policy = "CanAccessAdminPages")]
 
 <PageTitle>Karbantartási időszakok kezelése</PageTitle>
 
-<div class="container py-4">
-    <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-3 mb-4">
+<div class="container-fluid py-4 px-3 px-lg-4">
+    <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
         <div>
-            <h3 class="mb-1">Karbantartási időszakok kezelése</h3>
-            <p class="text-muted mb-0">
-                A karbantartás alatt álló termek és időszakok áttekintése.
-            </p>
+            <span class="badge bg-primary-subtle text-primary mb-2">ADMINISZTRÁCIÓ</span>
+            <h2 class="fw-bold mb-1">Karbantartási időszakok kezelése</h2>
+            <p class="text-muted mb-0">A karbantartások, érintett termek és időszakok áttekintése.</p>
         </div>
-
-        <a href="maintenancewindows/create" class="btn btn-primary">
-            Új karbantartási időszak
-        </a>
+        <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-outline-secondary" disabled="@IsLoading" @onclick="LoadAsync">Adatok frissítése</button>
+            <a class="btn btn-primary" href="maintenancewindows/create">Új karbantartási időszak</a>
+        </div>
     </div>
-
-    <div class="card shadow-sm">
-        <div class="card-header bg-light py-3">
-            <h5 class="mb-0">Nyilvántartott karbantartások</h5>
+    @if (ErrorMessage is not null)
+    {
+        <div class="alert alert-danger" role="alert">@ErrorMessage</div>
+    }
+    <div class="row row-cols-1 row-cols-sm-3 g-3 mb-4">
+        <div class="col">
+            <div class="card h-100 shadow-sm border-0">
+                <div class="card-body border-start border-4 border-primary rounded p-3">
+                    <div class="text-muted small">Összes karbantartás</div>
+                    <div class="fs-3 fw-bold">@(Items.Count)</div>
+                </div>
+            </div>
         </div>
-
-        <div class="card-body p-0">
-            <div class="table-responsive">
-                <QuickGrid Class="table table-hover align-middle mb-0" Items="context.MaintenanceWindows">
-                    <PropertyColumn Property="maintenancewindow => maintenancewindow.StartTime" Title="Kezdés" Format="yyyy.MM.dd. HH:mm" />
-                    <PropertyColumn Property="maintenancewindow => maintenancewindow.EndTime" Title="Befejezés" Format="yyyy.MM.dd. HH:mm" />
-                    <PropertyColumn Property="maintenanceWindow => GetAffectedRooms(maintenanceWindow.MaintenanceWindowId)" Title="Érintett termek" />
-
-                    <TemplateColumn Context="maintenancewindow" Title="Műveletek">
-                        <div class="d-flex flex-wrap gap-2">
-                            <a href="@($"maintenancewindows/edit?maintenancewindowid={maintenancewindow.MaintenanceWindowId}")"
-                               class="btn btn-sm btn-outline-primary">
-                                Szerkesztés
-                            </a>
-                            <a href="@($"maintenancewindows/details?maintenancewindowid={maintenancewindow.MaintenanceWindowId}")"
-                               class="btn btn-sm btn-outline-secondary">
-                                Részletek
-                            </a>
-                            <a href="@($"maintenancewindows/delete?maintenancewindowid={maintenancewindow.MaintenanceWindowId}")"
-                               class="btn btn-sm btn-outline-danger">
-                                Törlés
-                            </a>
+        <div class="col">
+            <div class="card h-100 shadow-sm border-0">
+                <div class="card-body border-start border-4 border-success rounded p-3">
+                    <div class="text-muted small">Aktív karbantartások</div>
+                    <div class="fs-3 fw-bold">@(Items.Count(item => Status(item) == "active"))</div>
+                </div>
+            </div>
+        </div>
+        <div class="col">
+            <div class="card h-100 shadow-sm border-0">
+                <div class="card-body border-start border-4 border-warning rounded p-3">
+                    <div class="text-muted small">Szűrt karbantartások</div>
+                    <div class="fs-3 fw-bold">@(FilteredItems.Count)</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="row g-3 align-items-start">
+        <div class="col-12 col-xl-8">
+            <div class="card border-0 shadow-sm">
+                <div class="card-header bg-body py-3 px-4">
+                    <h5 class="fw-bold mb-3">Keresés és szűrés</h5>
+                    <div class="row g-3">
+                        <div class="col-12 col-md-6">
+                            <label class="form-label small fw-semibold" for="SearchText">Terem neve</label>
+                            <input id="SearchText" type="search" class="form-control" placeholder="Érintett terem keresése..." @bind="SearchText" @bind:event="oninput" />
                         </div>
-                    </TemplateColumn>
-                </QuickGrid>
+                        <div class="col-12 col-md-6">
+                            <label class="form-label small fw-semibold" for="BuildingFilter">Épület</label>
+                            <select id="BuildingFilter" class="form-select" @bind="BuildingFilter">
+                                <option value="">Összes</option>
+                                @foreach (var option in Buildings)
+                                {
+                                    <option value="@option">@option</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label class="form-label small fw-semibold" for="FloorFilter">Emelet</label>
+                            <select id="FloorFilter" class="form-select" @bind="FloorFilter">
+                                <option value="">Összes</option>
+                                @foreach (var option in Floors)
+                                {
+                                    <option value="@option">@option</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label class="form-label small fw-semibold" for="StatusFilter">Állapot</label>
+                            <select id="StatusFilter" class="form-select" @bind="StatusFilter">
+                                <option value="">Összes</option>
+                                <option value="upcoming">Közelgő</option>
+                                <option value="active">Folyamatban</option>
+                                <option value="past">Lejárt</option>
+                            </select>
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label class="form-label small fw-semibold" for="FromDate">Dátumtól</label>
+                            <input id="FromDate" type="date" class="form-control" @bind="FromDate" />
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label class="form-label small fw-semibold" for="ToDate">Dátumig (beleértve)</label>
+                            <input id="ToDate" type="date" class="form-control" @bind="ToDate" />
+                        </div>
+                    </div>
+                    @if (FromDate.HasValue && ToDate.HasValue && FromDate.Value.Date > ToDate.Value.Date)
+                    {
+                        <div class="alert alert-warning mt-3 mb-0">A kezdő dátum nem lehet későbbi a záró dátumnál.</div>
+                    }
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-3">
+                        <span class="text-muted small">Találatok: @FilteredItems.Count / @Items.Count</span>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="ClearFilters">Szűrők törlése</button>
+                    </div>
+                </div>
+                <div class="card-body p-0">
+                    @if (IsLoading)
+                    {
+                        <div class="p-4 text-muted">Betöltés...</div>
+                    }
+                    else if (FilteredItems.Count == 0)
+                    {
+                        <div class="p-4 text-muted">Nincs a szűrőknek megfelelő találat.</div>
+                    }
+                    else
+                    {
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th scope="col">Kezdés / befejezés</th>
+                                        <th scope="col">Érintett termek</th>
+                                        <th scope="col">Állapot</th>
+                                        <th scope="col">Művelet</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var item in FilteredItems)
+                                    {
+                                        <tr @key="item.MaintenanceWindowId" class="@(SelectedId == item.MaintenanceWindowId ? "table-primary" : null)">
+                                            <td>@item.StartTime.ToString("yyyy.MM.dd. HH:mm") – @item.EndTime.ToString("yyyy.MM.dd. HH:mm")</td>
+                                            <td>@Names(item.AffectedRooms.Select(room => room.RoomName))</td>
+                                            <td><span class="badge @StatusClass(item)">@StatusLabel(item)</span></td>
+                                            <td><button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => SelectItem(item.MaintenanceWindowId)">Kiválasztás</button></td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+        <div class="col-12 col-xl-4">
+            <div class="card border-0 shadow-sm">
+                <div class="card-header bg-body py-3 px-4">
+                    <h5 class="fw-bold mb-1">Műveletek</h5>
+                    <p class="small text-muted mb-0">A kiválasztott rekord kezelése.</p>
+                </div>
+                <div class="card-body p-4">
+                    @if (SelectedItem is not MaintenanceWindow selected)
+                    {
+                        <p class="text-muted mb-0">Válassz ki egy rekordot a listából.</p>
+                    }
+                    else
+                    {
+                        <div class="fw-semibold">@selected.StartTime.ToString("yyyy.MM.dd. HH:mm") – @selected.EndTime.ToString("yyyy.MM.dd. HH:mm")</div>
+                        <p class="small text-muted">@Names(selected.AffectedRooms.Select(room => room.RoomName))</p>
+                        <div class="d-flex flex-wrap gap-2">
+                            <a class="btn btn-sm btn-outline-primary" href="@($"maintenancewindows/edit?maintenancewindowid={selected.MaintenanceWindowId}")">Szerkesztés</a>
+                            <a class="btn btn-sm btn-outline-secondary" href="@($"maintenancewindows/details?maintenancewindowid={selected.MaintenanceWindowId}")">Részletek</a>
+                            <a class="btn btn-sm btn-outline-danger" href="@($"maintenancewindows/delete?maintenancewindowid={selected.MaintenanceWindowId}")">Törlés</a>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="ClearSelection">Mégse</button>
+                        </div>
+                    }
+                </div>
             </div>
         </div>
     </div>
 </div>
 
 @code {
-    private ApplicationDbContext context = default!;
+    private List<MaintenanceWindow> Items = [];
+    private string SearchText = string.Empty;
+    private Guid? SelectedId;
+    private bool IsLoading;
+    private string? ErrorMessage;
+    private string BuildingFilter = string.Empty;
+    private string FloorFilter = string.Empty;
+    private IEnumerable<string> Buildings => Rooms.Select(room => room.Building).Distinct().OrderBy(value => value, StringComparer.CurrentCultureIgnoreCase);
+    private IEnumerable<string> Floors => Rooms.Select(room => room.Floor).Distinct().OrderBy(value => value, FloorOrdering.Ascending);
+    private List<Room> Rooms = [];
+    private string StatusFilter = string.Empty;
+    private DateTime? FromDate;
+    private DateTime? ToDate;
+    private static string Status(MaintenanceWindow item) => item.EndTime <= DateTime.Now ? "past" : item.StartTime <= DateTime.Now ? "active" : "upcoming";
+    private static string StatusLabel(MaintenanceWindow item) => Status(item) switch { "past" => "Lejárt", "active" => "Folyamatban", _ => "Közelgő" };
+    private static string StatusClass(MaintenanceWindow item) => Status(item) switch { "past" => "bg-secondary", "active" => "bg-success", _ => "bg-primary" };
 
-    protected override void OnInitialized()
-    {
-        context = DbFactory.CreateDbContext();
-    }
+    private List<MaintenanceWindow> FilteredItems => Items
+        .Where(item =>
+            (!FromDate.HasValue || !ToDate.HasValue || FromDate.Value.Date <= ToDate.Value.Date) &&
+            ((string.IsNullOrWhiteSpace(SearchText) && BuildingFilter == "" && FloorFilter == "") || item.AffectedRooms.Any(room => Matches(room.RoomName, SearchText) && (BuildingFilter == "" || room.Building == BuildingFilter) && (FloorFilter == "" || room.Floor == FloorFilter))) &&
+            (StatusFilter == "" || Status(item) == StatusFilter) &&
+            (!FromDate.HasValue || item.EndTime > FromDate.Value.Date) &&
+            (!ToDate.HasValue || item.StartTime.Date <= ToDate.Value.Date))
+        .OrderByDescending(item => item.StartTime).ThenBy(item => item.MaintenanceWindowId).ToList();
+    private MaintenanceWindow? SelectedItem => FilteredItems.FirstOrDefault(item => item.MaintenanceWindowId == SelectedId);
 
-    private string GetAffectedRooms(Guid maintenancewindowId)
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
     {
-        using var context = DbFactory.CreateDbContext();
-        MaintenanceWindow? x = context.MaintenanceWindows.Include(m => m.AffectedRooms)
-            .FirstOrDefault(m => m.MaintenanceWindowId == maintenancewindowId);
-        if (x == null || x.AffectedRooms.Count == 0)
+        if (IsLoading) return;
+        IsLoading = true;
+        ErrorMessage = null;
+        try
         {
-            return "Nem lett megadva terem";
+            await using var db = await DbFactory.CreateDbContextAsync();
+            Items = await db.MaintenanceWindows.AsNoTracking().Include(item => item.AffectedRooms).ToListAsync();
+            Rooms = await db.Rooms.AsNoTracking().ToListAsync();
+            if (SelectedItem is null) SelectedId = null;
         }
-
-        return string.Join(", ", x.AffectedRooms.Select(z => z.RoomName).ToList()).TrimEnd();
+        catch (Exception exception)
+        {
+            Items = [];
+            SelectedId = null;
+            Logger.LogError(exception, "Nem sikerült betölteni az adminisztrációs listát.");
+            ErrorMessage = "Nem sikerült betölteni az adatokat. Próbáld újra.";
+        }
+        finally
+        {
+            IsLoading = false;
+        }
     }
 
-    public async ValueTask DisposeAsync() => await context.DisposeAsync();
+    private void SelectItem(Guid id) => SelectedId = id;
+    private void ClearSelection() => SelectedId = null;
+    private void ClearFilters()
+    {
+        SearchText = string.Empty;
+        BuildingFilter = FloorFilter = StatusFilter = string.Empty;
+        FromDate = ToDate = null;
+        SelectedId = null;
+    }
+
+    private static bool Matches(string? value, string search) =>
+        string.IsNullOrWhiteSpace(search) || (value?.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase) ?? false);
+    private static string Names(IEnumerable<string> names)
+    {
+        string result = string.Join(", ", names.Distinct().OrderBy(name => name, StringComparer.CurrentCultureIgnoreCase));
+        return string.IsNullOrEmpty(result) ? "Nincs" : result;
+    }
 }
