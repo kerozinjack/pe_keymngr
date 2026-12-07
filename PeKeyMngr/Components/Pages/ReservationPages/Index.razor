@@ -1,4 +1,5 @@
 @page "/reservations"
+@rendermode InteractiveServer
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.EntityFrameworkCore
@@ -6,10 +7,10 @@
 @using Microsoft.AspNetCore.Identity
 @using PeKeyMngr.Models
 @using PeKeyMngr.Data
-@implements IAsyncDisposable
 @inject IDbContextFactory<PeKeyMngr.Data.ApplicationDbContext> DbFactory
 @inject AuthenticationStateProvider AuthenticationStateProvider
 @inject UserManager<ApplicationUser> UserManager
+@inject ILogger<PeKeyMngr.Components.Pages.ReservationPages.Index> Logger
 
 @attribute [Authorize(Policy = "CanAccessTeacherPages")]
 
@@ -24,29 +25,92 @@
             </p>
         </div>
 
-        <a href="/reservations/booking" class="btn btn-primary">
-            Új foglalás
-        </a>
+        <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-outline-secondary" disabled="@IsLoading" @onclick="LoadAsync">Adatok frissítése</button>
+            <a href="/reservations/booking" class="btn btn-primary">Új foglalás</a>
+        </div>
     </div>
 
+    @if (ErrorMessage is not null)
+    {
+        <div class="alert alert-danger" role="alert">@ErrorMessage</div>
+    }
     <div class="card shadow-sm">
         <div class="card-header bg-light py-3">
-            <h5 class="mb-0">Nyilvántartott foglalások</h5>
+            <h5 class="mb-3">Nyilvántartott foglalások</h5>
+            <div class="row g-3">
+                <div class="col-12 col-md-4">
+                    <label class="form-label small fw-semibold" for="SearchText">Terem keresése</label>
+                    <input id="SearchText" type="search" class="form-control" placeholder="Terem neve..." @bind="SearchText" @bind:event="oninput" />
+                </div>
+                <div class="col-12 col-md-4">
+                    <label class="form-label small fw-semibold" for="RoomFilter">Terem</label>
+                    <select id="RoomFilter" class="form-select" @bind="RoomFilter">
+                        <option value="">Összes terem</option>
+                        @foreach (var room in Rooms)
+                        {
+                            <option value="@room.RoomId">@room.RoomName (@room.Building / @room.Floor)</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-12 col-md-4">
+                    <label class="form-label small fw-semibold" for="StatusFilter">Állapot</label>
+                    <select id="StatusFilter" class="form-select" @bind="StatusFilter">
+                        <option value="">Összes</option>
+                        <option value="upcoming">Közelgő</option>
+                        <option value="active">Folyamatban</option>
+                        <option value="past">Lejárt</option>
+                        <option value="noshow">Nem jelent meg</option>
+                    </select>
+                </div>
+                <div class="col-12 col-md-4">
+                    <label class="form-label small fw-semibold" for="FromDate">Dátumtól</label>
+                    <input id="FromDate" type="date" class="form-control" @bind="FromDate" />
+                </div>
+                <div class="col-12 col-md-4">
+                    <label class="form-label small fw-semibold" for="ToDate">Dátumig (beleértve)</label>
+                    <input id="ToDate" type="date" class="form-control" @bind="ToDate" />
+                </div>
+                <div class="col-12 col-md-4">
+                    <label class="form-label small fw-semibold" for="OrderFilter">Rendezés</label>
+                    <select id="OrderFilter" class="form-select" @bind="OrderFilter">
+                        <option value="desc">Legújabb időpont elöl</option>
+                        <option value="asc">Legrégebbi időpont elöl</option>
+                    </select>
+                </div>
+            </div>
+            @if (InvalidDates)
+            {
+                <div class="alert alert-warning mt-3 mb-0">A kezdő dátum nem lehet későbbi a záró dátumnál.</div>
+            }
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-3">
+                <span class="text-muted small">Találatok: @FilteredItems.Count / @Items.Count</span>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="ClearFilters">Szűrők törlése</button>
+            </div>
         </div>
 
         <div class="card-body p-0">
+            @if (IsLoading)
+            {
+                <div class="p-4 text-muted">Foglalások betöltése...</div>
+            }
+            else if (FilteredItems.Count == 0)
+            {
+                <div class="p-4 text-muted">Nincs a szűrőknek megfelelő foglalás.</div>
+            }
+            else
+            {
             <div class="table-responsive">
-                <QuickGrid Class="table table-hover align-middle mb-0" Items="reservations">
+                <QuickGrid Class="table table-hover align-middle mb-0" Items="@(FilteredItems.AsQueryable())">
                     <PropertyColumn Property="reservation => reservation.StartTime" Title="Kezdés" Format="yyyy.MM.dd. HH:mm" />
                     <PropertyColumn Property="reservation => reservation.EndTime" Title="Befejezés" Format="yyyy.MM.dd. HH:mm" />
                     <PropertyColumn Property="reservation => reservation.Room.RoomName" Title="Terem" />
-                    <PropertyColumn Property="reservation => GetEquipments(reservation.ReservationId)" Title="Igényelt eszközök" />
+                    <TemplateColumn Context="reservation" Title="Igényelt eszközök">
+                        @EquipmentNames(reservation)
+                    </TemplateColumn>
 
                     <TemplateColumn Context="reservation" Title="Állapot">
-                        @if (reservation.IsNoShow)
-                        {
-                            <span class="badge bg-danger">Nem jelent meg</span>
-                        }
+                        <span class="badge @StatusClass(reservation)">@StatusLabel(reservation)</span>
                     </TemplateColumn>
 
                     <TemplateColumn Context="reservation" Title="Műveletek">
@@ -76,46 +140,92 @@
                     </TemplateColumn>
                 </QuickGrid>
             </div>
+            }
         </div>
     </div>
 </div>
 
 @code {
-    private ApplicationDbContext context = default!;
-    private IQueryable<Reservation> reservations = default!;
+    private List<Reservation> Items = [];
+    private string SearchText = string.Empty;
+    private string RoomFilter = string.Empty;
+    private string StatusFilter = string.Empty;
+    private string OrderFilter = "desc";
+    private DateTime? FromDate;
+    private DateTime? ToDate;
+    private bool IsLoading;
+    private string? ErrorMessage;
+    private bool InvalidDates => FromDate.HasValue && ToDate.HasValue && FromDate.Value.Date > ToDate.Value.Date;
+    private IEnumerable<Room> Rooms => Items.Select(item => item.Room).DistinctBy(room => room.RoomId)
+        .OrderBy(room => room.Building).ThenBy(room => room.Floor, FloorOrdering.Ascending).ThenBy(room => room.RoomName);
 
-    protected override void OnInitialized()
+    private List<Reservation> FilteredItems
     {
-        context = DbFactory.CreateDbContext();
-        reservations = context.Reservations.Where(_ => false);
-    }
-
-    protected override async Task OnInitializedAsync()
-    {
-        AuthenticationState authenticationState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
-        string? userId = UserManager.GetUserId(authenticationState.User);
-        if (userId is null)
+        get
         {
-            throw new InvalidOperationException("A bejelentkezett tanár azonosítója nem érhető el.");
+            if (InvalidDates) return [];
+            var now = DateTime.Now;
+            var filtered = Items.Where(item =>
+                (string.IsNullOrWhiteSpace(SearchText) || item.Room.RoomName.Contains(SearchText.Trim(), StringComparison.OrdinalIgnoreCase)) &&
+                (RoomFilter == "" || item.Room.RoomId.ToString() == RoomFilter) &&
+                (StatusFilter == "" || Status(item, now) == StatusFilter) &&
+                (!FromDate.HasValue || item.EndTime > FromDate.Value.Date) &&
+                (!ToDate.HasValue || item.StartTime.Date <= ToDate.Value.Date));
+            return (OrderFilter == "asc" ? filtered.OrderBy(item => item.StartTime) : filtered.OrderByDescending(item => item.StartTime))
+                .ThenBy(item => item.ReservationId).ToList();
         }
-
-        reservations = context.Reservations
-            .Where(reservation => reservation.RequestedBy.Id == userId)
-            .Include(reservation => reservation.Room)
-            .Include(reservation => reservation.Equipments);
     }
 
-    public string GetEquipments(Guid reservationId)
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
     {
-        using var context = DbFactory.CreateDbContext();
-        Reservation? res = context.Reservations.Include(r => r.Equipments).FirstOrDefault(r => r.ReservationId == reservationId);
-        if (res is null)
+        if (IsLoading) return;
+        IsLoading = true;
+        ErrorMessage = null;
+        try
         {
-            return "Nincs igényelt eszköz";
-        }
+            AuthenticationState state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+            string? userId = UserManager.GetUserId(state.User);
+            if (userId is null)
+                throw new InvalidOperationException("A bejelentkezett tanár azonosítója nem érhető el.");
 
-        return string.Join(", ", res.Equipments.Select(e => e.EquipmentName)).TrimEnd();
+            await using var db = await DbFactory.CreateDbContextAsync();
+            Items = await db.Reservations.AsNoTracking()
+                .Where(reservation => reservation.RequestedBy.Id == userId)
+                .Include(reservation => reservation.Room)
+                .Include(reservation => reservation.Equipments)
+                .ToListAsync();
+        }
+        catch (Exception exception)
+        {
+            Items = [];
+            Logger.LogError(exception, "Nem sikerült betölteni az oktató foglalásait.");
+            ErrorMessage = "Nem sikerült betölteni a foglalásokat. Próbáld újra.";
+        }
+        finally
+        {
+            IsLoading = false;
+        }
     }
 
-    public async ValueTask DisposeAsync() => await context.DisposeAsync();
+    private static string Status(Reservation item, DateTime now) => item.IsNoShow ? "noshow"
+        : item.EndTime <= now ? "past" : item.StartTime <= now ? "active" : "upcoming";
+    private static string StatusLabel(Reservation item) => Status(item, DateTime.Now) switch
+    {
+        "noshow" => "Nem jelent meg", "past" => "Lejárt", "active" => "Folyamatban", _ => "Közelgő"
+    };
+    private static string StatusClass(Reservation item) => Status(item, DateTime.Now) switch
+    {
+        "noshow" => "bg-danger", "past" => "bg-secondary", "active" => "bg-success", _ => "bg-primary"
+    };
+    private static string EquipmentNames(Reservation item) => item.Equipments.Count == 0 ? "Nincs igényelt eszköz"
+        : string.Join(", ", item.Equipments.Select(e => e.EquipmentName));
+
+    private void ClearFilters()
+    {
+        SearchText = RoomFilter = StatusFilter = string.Empty;
+        OrderFilter = "desc";
+        FromDate = ToDate = null;
+    }
 }
