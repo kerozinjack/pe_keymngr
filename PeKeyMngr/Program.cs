@@ -7,6 +7,7 @@ using PeKeyMngr.Authorization;
 using PeKeyMngr.Components;
 using PeKeyMngr.Components.Account;
 using PeKeyMngr.Data;
+using PeKeyMngr.Services;
 
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.GetCultureInfo("hu-HU");
 CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.GetCultureInfo("hu-HU");
@@ -91,14 +92,16 @@ builder.Services.AddScoped<KeyManagementService>();
 
 // Admin user/role management.
 builder.Services.AddScoped<AdminUserRoleService>();
+builder.Services.AddSingleton<ReportArchive>();
 builder.Services.AddHostedService<NoShowMonitorService>();
+builder.Services.AddHostedService<FileExportService>();
 
 WebApplication? app = builder.Build();
 // Apply database migrations
 using (IServiceScope? scope = app.Services.CreateScope())
 {
     ApplicationDbContext? db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-    db.Database.Migrate();
+    await DatabaseMigration.MigrateAsync(db, TimeSpan.FromMinutes(2));
 }
 
 // Configure the HTTP request pipeline.
@@ -121,6 +124,17 @@ app.UseHttpsRedirection();
 app.UseAntiforgery();
 
 app.MapControllers();
+app.MapGet("/report-files/{name}", (string name, ReportArchive archive, HttpContext context) =>
+{
+    Stream? report = archive.Open(name);
+    if (report is null)
+    {
+        return Results.NotFound();
+    }
+    context.Response.Headers.CacheControl = "private, no-store";
+    context.Response.Headers.XContentTypeOptions = "nosniff";
+    return Results.File(report, "application/pdf", enableRangeProcessing: true);
+}).RequireAuthorization("CanAccessOperationsDirectorPages");
 app.MapStaticAssets();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();

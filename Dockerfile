@@ -21,13 +21,16 @@ RUN dotnet publish "./PeKeyMngr/PeKeyMngr.csproj" -c $BUILD_CONFIGURATION -o /ap
 FROM base AS final
 WORKDIR /app
 COPY --from=publish /app/publish .
-
 USER root
 RUN mkdir /app/Data
 RUN chown -R $APP_UID:$APP_UID /app/Data
+RUN mkdir /app/Reports
+RUN chown -R $APP_UID:$APP_UID /app/Reports
 RUN apt update
 ENV DEBIAN_FRONTEND=noninteractive
-RUN apt install -y curl tzdata
+RUN apt install -y curl tzdata xz-utils ca-certificates fonts-dejavu-core fonts-inter \
+    && curl -fsSL https://github.com/typst/typst/releases/download/v0.15.1/typst-x86_64-unknown-linux-musl.tar.xz \
+       | tar -xJ --strip-components=1 -C /usr/local/bin typst-x86_64-unknown-linux-musl/typst
 USER $APP_UID
 
 ENTRYPOINT ["dotnet", "PeKeyMngr.dll"]
