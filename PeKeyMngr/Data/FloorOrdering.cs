@@ -27,6 +27,11 @@ namespace PeKeyMngr.Data
                 normalized = normalized[6..].Trim();
             }
 
+            if (normalized.EndsWith(" emelet", StringComparison.OrdinalIgnoreCase))
+            {
+                normalized = normalized[..^7].Trim();
+            }
+
             normalized = normalized.TrimEnd('.').Trim();
 
             if (int.TryParse(normalized, NumberStyles.Integer,
