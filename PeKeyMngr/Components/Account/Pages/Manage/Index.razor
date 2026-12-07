@@ -2,11 +2,13 @@
 
 @using System.ComponentModel.DataAnnotations
 @using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
 @using PeKeyMngr.Data
 
 @inject UserManager<ApplicationUser> UserManager
 @inject SignInManager<ApplicationUser> SignInManager
 @inject IdentityRedirectManager RedirectManager
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
 
 <PageTitle>Profil</PageTitle>
 
@@ -60,6 +62,23 @@
                                        class="text-danger small mt-1" />
                 </div>
 
+                @if (isJanitor)
+                {
+                    <div class="mb-4">
+                        <label for="Input.AuthorizationCode" class="form-label fw-semibold">
+                            Portási PIN-kód (4 számjegy)
+                        </label>
+                        <InputText @bind-Value="Input.AuthorizationCode"
+                                   id="Input.AuthorizationCode"
+                                   class="form-control"
+                                   maxlength="4"
+                                   inputmode="numeric"
+                                   autocomplete="off" />
+                        <ValidationMessage For="() => Input.AuthorizationCode"
+                                           class="text-danger small mt-1" />
+                    </div>
+                }
+
                 <button type="submit"
                         class="btn btn-primary">
                     Módosítások mentése
@@ -76,6 +95,7 @@
     private ApplicationUser? user;
     private string? username;
     private string? phoneNumber;
+    private bool isJanitor;
 
     [CascadingParameter]
     private HttpContext HttpContext { get; set; } = default!;
@@ -96,6 +116,13 @@
 
         username = await UserManager.GetUserNameAsync(user);
         phoneNumber = await UserManager.GetPhoneNumberAsync(user);
+        await using ApplicationDbContext db = await DbFactory.CreateDbContextAsync();
+        isJanitor = await db.Users
+            .AnyAsync(u => u.Id == user.Id && u.Roles.Any(r => r.RoleName == "janitor"));
+        if (isJanitor && HttpMethods.IsGet(HttpContext.Request.Method))
+        {
+            Input.AuthorizationCode = user.AuthorizationCode?.ToString("D4");
+        }
 
         Input.PhoneNumber ??= phoneNumber;
     }
@@ -118,6 +145,23 @@
             }
         }
 
+        if (isJanitor)
+        {
+            int? newAuthorizationCode = string.IsNullOrWhiteSpace(Input.AuthorizationCode)
+                ? null
+                : int.Parse(Input.AuthorizationCode);
+            if (newAuthorizationCode != user.AuthorizationCode)
+            {
+                user.AuthorizationCode = newAuthorizationCode;
+                var updateResult = await UserManager.UpdateAsync(user);
+                if (!updateResult.Succeeded)
+                {
+                    RedirectManager.RedirectToCurrentPageWithStatus("Hiba: A PIN kód mentése nem sikerült.", HttpContext);
+                    return;
+                }
+            }
+        }
+
         await SignInManager.RefreshSignInAsync(user);
         RedirectManager.RedirectToCurrentPageWithStatus("A profil sikeresen frissült.", HttpContext);
     }
@@ -127,5 +171,8 @@
         [Phone(ErrorMessage = "A telefonszám formátuma érvénytelen.")]
         [Display(Name = "Telefonszám")]
         public string? PhoneNumber { get; set; }
+
+        [RegularExpression(@"^[0-9]{4}$", ErrorMessage = "A PIN kódnak pontosan 4 számjegyből kell állnia.")]
+        public string? AuthorizationCode { get; set; }
     }
 }

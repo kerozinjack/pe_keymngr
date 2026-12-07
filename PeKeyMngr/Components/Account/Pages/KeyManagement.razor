@@ -361,6 +361,15 @@
                                     </div>
                                 }
 
+                                @if (selectedKeyId is not null)
+                                {
+                                    <div class="mb-3">
+                                        <label for="janitor-pin" class="form-label small fw-semibold">Portás PIN-kód</label>
+                                        <input id="janitor-pin" type="password" inputmode="numeric" maxlength="4"
+                                               class="form-control" disabled="@isBusy" autocomplete="off"
+                                               @bind="pinInput" @bind:event="oninput" />
+                                    </div>
+                                }
                                 <button type="button" class="btn btn-primary w-100 py-2 fw-semibold"
                                         disabled="@(!CanIssue)" @onclick="IssueAsync">
                                     @(isBusy ? "Feldolgozás..." : "Kulcs kiadása")
@@ -450,6 +459,7 @@
     private Guid? selectedRoomId;
     private Guid? selectedReservationId;
     private Guid? selectedKeyId;
+    private string pinInput = string.Empty;
 
     private bool isLoading = true;
     private bool isBusy;
@@ -502,6 +512,7 @@
         && SelectedReservation is JanitorReservation reservation
         && !AlreadyHasRoomKey(reservation)
         && selectedKeyId is Guid keyId
+        && pinInput.Length == 4 && pinInput.All(char.IsAsciiDigit)
         && !IsIssued(keyId)
         && reservation.Keys.Any(key => key.KeyId == keyId);
 
@@ -725,6 +736,7 @@
         selectedRoomId = roomId;
         selectedReservationId = null;
         selectedKeyId = null;
+        pinInput = string.Empty;
         message = null;
     }
 
@@ -736,6 +748,7 @@
         }
         selectedReservationId = reservationId;
         selectedKeyId = null;
+        pinInput = string.Empty;
         message = null;
     }
 
@@ -747,6 +760,7 @@
             return;
         }
         selectedKeyId = keyId;
+        pinInput = string.Empty;
     }
 
     private bool CanSelectKey(Guid keyId)
@@ -795,6 +809,11 @@
             selectedKeyId = null;
         }
 
+        if (selectedKeyId is null)
+        {
+            pinInput = string.Empty;
+        }
+
         currentPage = Math.Clamp(currentPage, 1, PageCount);
     }
 
@@ -834,7 +853,8 @@
         try
         {
             KeyOperationResult result = await KeyService.IssueAsync(
-                reservation.ReservationId, keyId.Value, await CurrentUserIdAsync());
+                reservation.ReservationId, keyId.Value, await CurrentUserIdAsync(), int.Parse(pinInput));
+            pinInput = string.Empty;
             lastSuccess = result.Success;
             message = result.Message;
             if (result.Success)

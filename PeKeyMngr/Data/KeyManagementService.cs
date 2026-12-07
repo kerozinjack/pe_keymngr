@@ -173,7 +173,8 @@ namespace PeKeyMngr.Data
         public async Task<KeyOperationResult> IssueAsync(
             Guid reservationId,
             Guid keyId,
-            string? operatorId)
+            string? operatorId,
+            int? authorizationCode)
         {
             await using ApplicationDbContext db =
                 await dbFactory.CreateDbContextAsync();
@@ -202,6 +203,16 @@ namespace PeKeyMngr.Data
             if (!reservation.RequestedBy.Roles.Any(role => role.RoleName == "teacher"))
             {
                 return new(false, "A foglalás átvevője nem rendelkezik oktatói jogosultsággal.");
+            }
+
+            if (operatorUser.AuthorizationCode is null)
+            {
+                return new(false, "A portásnak nincs beállított PIN kódja.");
+            }
+
+            if (authorizationCode is null || authorizationCode != operatorUser.AuthorizationCode)
+            {
+                return new(false, "Hibás portási PIN kód.");
             }
 
             // Nincs időablakos tiltás: a létező foglalás kulcsa bármikor kiadható.
