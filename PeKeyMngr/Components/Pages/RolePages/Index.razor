@@ -1,67 +1,200 @@
 @page "/roles"
+@rendermode InteractiveServer
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.EntityFrameworkCore
-@using Microsoft.AspNetCore.Components.QuickGrid
 @using PeKeyMngr.Models
 @using PeKeyMngr.Data
-@implements IAsyncDisposable
-@inject IDbContextFactory<PeKeyMngr.Data.ApplicationDbContext> DbFactory
-
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject ILogger<PeKeyMngr.Components.Pages.RolePages.Index> Logger
 @attribute [Authorize(Policy = "CanAccessAdminPages")]
 
 <PageTitle>Szerepkörök kezelése</PageTitle>
 
-<div class="container py-4">
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+<div class="container-fluid py-4 px-3 px-lg-4">
+    <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
         <div>
-            <h1 class="h3 mb-1">Szerepkörök kezelése</h1>
+            <span class="badge bg-primary-subtle text-primary mb-2">ADMINISZTRÁCIÓ</span>
+            <h2 class="fw-bold mb-1">Szerepkörök kezelése</h2>
             <p class="text-muted mb-0">A rendszerben elérhető szerepkörök áttekintése és kezelése.</p>
         </div>
-
-        <a class="btn btn-primary" href="roles/create">
-            Új szerepkör
-        </a>
-    </div>
-
-    <div class="card shadow-sm">
-        <div class="card-header bg-light py-3">
-            <h2 class="h5 mb-0">Nyilvántartott szerepkörök</h2>
+        <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-outline-secondary" disabled="@IsLoading" @onclick="LoadAsync">Adatok frissítése</button>
+            <a class="btn btn-primary" href="roles/create">Új szerepkör</a>
         </div>
-
-        <div class="card-body p-0">
-            <div class="table-responsive">
-                <QuickGrid Class="table table-hover align-middle mb-0" Items="context.CustomRoles">
-                    <PropertyColumn Property="role => role.RoleName" Title="Szerepkör neve" />
-
-                    <TemplateColumn Title="Műveletek" Context="role">
-                        <div class="d-flex flex-wrap gap-2">
-                            <a class="btn btn-sm btn-outline-primary"
-                               href="@($"roles/edit?roleid={role.RoleId}")">
-                                Szerkesztés
-                            </a>
-                            <a class="btn btn-sm btn-outline-secondary"
-                               href="@($"roles/details?roleid={role.RoleId}")">
-                                Részletek
-                            </a>
-                            <a class="btn btn-sm btn-outline-danger"
-                               href="@($"roles/delete?roleid={role.RoleId}")">
-                                Törlés
-                            </a>
+    </div>
+    @if (ErrorMessage is not null)
+    {
+        <div class="alert alert-danger" role="alert">@ErrorMessage</div>
+    }
+    <div class="row row-cols-1 row-cols-sm-3 g-3 mb-4">
+        <div class="col">
+            <div class="card h-100 shadow-sm border-0">
+                <div class="card-body border-start border-4 border-primary rounded p-3">
+                    <div class="text-muted small">Összes szerepkör</div>
+                    <div class="fs-3 fw-bold">@(Items.Count)</div>
+                </div>
+            </div>
+        </div>
+        <div class="col">
+            <div class="card h-100 shadow-sm border-0">
+                <div class="card-body border-start border-4 border-success rounded p-3">
+                    <div class="text-muted small">Használatban</div>
+                    <div class="fs-3 fw-bold">@(Items.Count(item => UserCount(item) > 0))</div>
+                </div>
+            </div>
+        </div>
+        <div class="col">
+            <div class="card h-100 shadow-sm border-0">
+                <div class="card-body border-start border-4 border-warning rounded p-3">
+                    <div class="text-muted small">Szűrt szerepkörök</div>
+                    <div class="fs-3 fw-bold">@(FilteredItems.Count)</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="row g-3 align-items-start">
+        <div class="col-12 col-xl-8">
+            <div class="card border-0 shadow-sm">
+                <div class="card-header bg-body py-3 px-4">
+                    <h5 class="fw-bold mb-3">Keresés és szűrés</h5>
+                    <div class="row g-3">
+                        <div class="col-12 col-md-6">
+                            <label class="form-label small fw-semibold" for="SearchText">Szerepkör neve</label>
+                            <input id="SearchText" type="search" class="form-control" placeholder="Szerepkör keresése..." @bind="SearchText" @bind:event="oninput" />
                         </div>
-                    </TemplateColumn>
-                </QuickGrid>
+                        <div class="col-12 col-md-6">
+                            <label class="form-label small fw-semibold" for="UsageFilter">Használat</label>
+                            <select id="UsageFilter" class="form-select" @bind="UsageFilter">
+                                <option value="">Összes</option>
+                                <option value="yes">Van hozzárendelt felhasználó</option>
+                                <option value="no">Nincs hozzárendelt felhasználó</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-3">
+                        <span class="text-muted small">Találatok: @FilteredItems.Count / @Items.Count</span>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="ClearFilters">Szűrők törlése</button>
+                    </div>
+                </div>
+                <div class="card-body p-0">
+                    @if (IsLoading)
+                    {
+                        <div class="p-4 text-muted">Betöltés...</div>
+                    }
+                    else if (FilteredItems.Count == 0)
+                    {
+                        <div class="p-4 text-muted">Nincs a szűrőknek megfelelő találat.</div>
+                    }
+                    else
+                    {
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th scope="col">Szerepkör neve</th>
+                                        <th scope="col">Hozzárendelt felhasználók</th>
+                                        <th scope="col">Művelet</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var item in FilteredItems)
+                                    {
+                                        <tr @key="item.RoleId" class="@(SelectedId == item.RoleId ? "table-primary" : null)">
+                                            <td>@item.RoleName</td>
+                                            <td>@UserCount(item)</td>
+                                            <td><button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => SelectItem(item.RoleId)">Kiválasztás</button></td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+        <div class="col-12 col-xl-4">
+            <div class="card border-0 shadow-sm">
+                <div class="card-header bg-body py-3 px-4">
+                    <h5 class="fw-bold mb-1">Műveletek</h5>
+                    <p class="small text-muted mb-0">A kiválasztott rekord kezelése.</p>
+                </div>
+                <div class="card-body p-4">
+                    @if (SelectedItem is not Role selected)
+                    {
+                        <p class="text-muted mb-0">Válassz ki egy rekordot a listából.</p>
+                    }
+                    else
+                    {
+                        <div class="fw-semibold">@selected.RoleName</div>
+                        <p class="small text-muted">@UserCount(selected) hozzárendelt felhasználó</p>
+                        <a class="btn btn-sm btn-outline-secondary mb-3" href="users">Felhasználói jogosultságok</a>
+                        <div class="d-flex flex-wrap gap-2">
+                            <a class="btn btn-sm btn-outline-primary" href="@($"roles/edit?roleid={selected.RoleId}")">Szerkesztés</a>
+                            <a class="btn btn-sm btn-outline-secondary" href="@($"roles/details?roleid={selected.RoleId}")">Részletek</a>
+                            <a class="btn btn-sm btn-outline-danger" href="@($"roles/delete?roleid={selected.RoleId}")">Törlés</a>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="ClearSelection">Mégse</button>
+                        </div>
+                    }
+                </div>
             </div>
         </div>
     </div>
 </div>
 
 @code {
-    private ApplicationDbContext context = default!;
+    private List<Role> Items = [];
+    private string SearchText = string.Empty;
+    private Guid? SelectedId;
+    private bool IsLoading;
+    private string? ErrorMessage;
+    private string UsageFilter = string.Empty;
+    private Dictionary<Guid, int> UserCounts = new();
+    private int UserCount(Role role) => UserCounts.GetValueOrDefault(role.RoleId);
 
-    protected override void OnInitialized()
+    private List<Role> FilteredItems => Items
+        .Where(item =>
+            Matches(item.RoleName, SearchText) &&
+            (UsageFilter == "" || (UsageFilter == "yes" ? UserCount(item) > 0 : UserCount(item) == 0)))
+        .OrderBy(item => item.RoleName, StringComparer.CurrentCultureIgnoreCase).ToList();
+    private Role? SelectedItem => FilteredItems.FirstOrDefault(item => item.RoleId == SelectedId);
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
     {
-        context = DbFactory.CreateDbContext();
+        if (IsLoading) return;
+        IsLoading = true;
+        ErrorMessage = null;
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            Items = await db.CustomRoles.AsNoTracking().ToListAsync();
+            var users = await db.Users.AsNoTracking().Include(user => user.Roles).ToListAsync();
+            UserCounts = users.SelectMany(user => user.Roles.Select(role => role.RoleId).Distinct()).GroupBy(id => id).ToDictionary(group => group.Key, group => group.Count());
+            if (SelectedItem is null) SelectedId = null;
+        }
+        catch (Exception exception)
+        {
+            Items = [];
+            SelectedId = null;
+            Logger.LogError(exception, "Nem sikerült betölteni az adminisztrációs listát.");
+            ErrorMessage = "Nem sikerült betölteni az adatokat. Próbáld újra.";
+        }
+        finally
+        {
+            IsLoading = false;
+        }
     }
 
-    public async ValueTask DisposeAsync() => await context.DisposeAsync();
+    private void SelectItem(Guid id) => SelectedId = id;
+    private void ClearSelection() => SelectedId = null;
+    private void ClearFilters()
+    {
+        SearchText = string.Empty;
+        UsageFilter = string.Empty;
+        SelectedId = null;
+    }
+
+    private static bool Matches(string? value, string search) =>
+        string.IsNullOrWhiteSpace(search) || (value?.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase) ?? false);
 }

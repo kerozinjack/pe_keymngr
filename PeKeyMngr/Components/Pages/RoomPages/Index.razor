@@ -1,89 +1,232 @@
 @page "/rooms"
+@rendermode InteractiveServer
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.EntityFrameworkCore
-@using Microsoft.AspNetCore.Components.QuickGrid
 @using PeKeyMngr.Models
 @using PeKeyMngr.Data
-@implements IAsyncDisposable
-@inject IDbContextFactory<PeKeyMngr.Data.ApplicationDbContext> DbFactory
-
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject ILogger<PeKeyMngr.Components.Pages.RoomPages.Index> Logger
 @attribute [Authorize(Policy = "CanAccessAdminPages")]
 
 <PageTitle>Termek kezelése</PageTitle>
 
-<div class="container py-4">
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+<div class="container-fluid py-4 px-3 px-lg-4">
+    <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
         <div>
-            <h1 class="h3 mb-1">Termek kezelése</h1>
+            <span class="badge bg-primary-subtle text-primary mb-2">ADMINISZTRÁCIÓ</span>
+            <h2 class="fw-bold mb-1">Termek kezelése</h2>
             <p class="text-muted mb-0">Az épület termeinek és felszereltségének áttekintése.</p>
         </div>
-
-        <a class="btn btn-primary" href="rooms/create">
-            <i class="bi bi-plus-lg me-2"></i>
-            Új terem
-        </a>
-    </div>
-
-    <div class="card shadow-sm">
-        <div class="card-header bg-light py-3">
-            <h2 class="h5 mb-0">Nyilvántartott termek</h2>
+        <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-outline-secondary" disabled="@IsLoading" @onclick="LoadAsync">Adatok frissítése</button>
+            <a class="btn btn-primary" href="rooms/create">Új terem</a>
         </div>
-
-        <div class="card-body p-0">
-            <div class="table-responsive">
-                <QuickGrid Class="table table-hover align-middle mb-0" Items="context.Rooms">
-                    <PropertyColumn Property="room => room.RoomName" Title="Terem neve" />
-                    <PropertyColumn Property="room => room.Building" Title="Épület" />
-                    <PropertyColumn Property="room => room.Floor" Title="Emelet" />
-                    <PropertyColumn Property="room => room.Capacity" Title="Férőhely" />
-
-                    <TemplateColumn Title="Felszereltség" Context="room">
-                        <span class="text-muted small">
-                            @GetEquipsments(room.RoomId)
-                        </span>
-                    </TemplateColumn>
-
-                    <TemplateColumn Title="Műveletek" Context="room">
-                        <div class="d-flex flex-wrap gap-2">
-                            <a class="btn btn-sm btn-outline-primary"
-                               href="@($"rooms/edit?roomid={room.RoomId}")">
-                                Szerkesztés
-                            </a>
-                            <a class="btn btn-sm btn-outline-secondary"
-                               href="@($"rooms/details?roomid={room.RoomId}")">
-                                Részletek
-                            </a>
-                            <a class="btn btn-sm btn-outline-danger"
-                               href="@($"rooms/delete?roomid={room.RoomId}")">
-                                Törlés
-                            </a>
+    </div>
+    @if (ErrorMessage is not null)
+    {
+        <div class="alert alert-danger" role="alert">@ErrorMessage</div>
+    }
+    <div class="row row-cols-1 row-cols-sm-3 g-3 mb-4">
+        <div class="col">
+            <div class="card h-100 shadow-sm border-0">
+                <div class="card-body border-start border-4 border-primary rounded p-3">
+                    <div class="text-muted small">Összes terem</div>
+                    <div class="fs-3 fw-bold">@(Items.Count)</div>
+                </div>
+            </div>
+        </div>
+        <div class="col">
+            <div class="card h-100 shadow-sm border-0">
+                <div class="card-body border-start border-4 border-success rounded p-3">
+                    <div class="text-muted small">Épületek</div>
+                    <div class="fs-3 fw-bold">@(Buildings.Count())</div>
+                </div>
+            </div>
+        </div>
+        <div class="col">
+            <div class="card h-100 shadow-sm border-0">
+                <div class="card-body border-start border-4 border-warning rounded p-3">
+                    <div class="text-muted small">Szűrt termek</div>
+                    <div class="fs-3 fw-bold">@(FilteredItems.Count)</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="row g-3 align-items-start">
+        <div class="col-12 col-xl-8">
+            <div class="card border-0 shadow-sm">
+                <div class="card-header bg-body py-3 px-4">
+                    <h5 class="fw-bold mb-3">Keresés és szűrés</h5>
+                    <div class="row g-3">
+                        <div class="col-12 col-md-6">
+                            <label class="form-label small fw-semibold" for="SearchText">Terem neve</label>
+                            <input id="SearchText" type="search" class="form-control" placeholder="Terem keresése..." @bind="SearchText" @bind:event="oninput" />
                         </div>
-                    </TemplateColumn>
-                </QuickGrid>
+                        <div class="col-12 col-md-6">
+                            <label class="form-label small fw-semibold" for="BuildingFilter">Épület</label>
+                            <select id="BuildingFilter" class="form-select" @bind="BuildingFilter">
+                                <option value="">Összes</option>
+                                @foreach (var option in Buildings)
+                                {
+                                    <option value="@option">@option</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label class="form-label small fw-semibold" for="FloorFilter">Emelet</label>
+                            <select id="FloorFilter" class="form-select" @bind="FloorFilter">
+                                <option value="">Összes</option>
+                                @foreach (var option in Floors)
+                                {
+                                    <option value="@option">@option</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label class="form-label small fw-semibold" for="EquipmentFilter">Felszereltség</label>
+                            <select id="EquipmentFilter" class="form-select" @bind="EquipmentFilter">
+                                <option value="">Összes</option>
+                                <option value="yes">Van felszerelés</option>
+                                <option value="no">Nincs felszerelés</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-3">
+                        <span class="text-muted small">Találatok: @FilteredItems.Count / @Items.Count</span>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="ClearFilters">Szűrők törlése</button>
+                    </div>
+                </div>
+                <div class="card-body p-0">
+                    @if (IsLoading)
+                    {
+                        <div class="p-4 text-muted">Betöltés...</div>
+                    }
+                    else if (FilteredItems.Count == 0)
+                    {
+                        <div class="p-4 text-muted">Nincs a szűrőknek megfelelő találat.</div>
+                    }
+                    else
+                    {
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th scope="col">Terem</th>
+                                        <th scope="col">Épület / emelet</th>
+                                        <th scope="col">Férőhely</th>
+                                        <th scope="col">Felszereltség</th>
+                                        <th scope="col">Művelet</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var item in FilteredItems)
+                                    {
+                                        <tr @key="item.RoomId" class="@(SelectedId == item.RoomId ? "table-primary" : null)">
+                                            <td>@item.RoomName</td>
+                                            <td>@item.Building / @item.Floor</td>
+                                            <td>@item.Capacity</td>
+                                            <td>@Names(item.Equipments.Select(e => e.EquipmentName))</td>
+                                            <td><button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => SelectItem(item.RoomId)">Kiválasztás</button></td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+        <div class="col-12 col-xl-4">
+            <div class="card border-0 shadow-sm">
+                <div class="card-header bg-body py-3 px-4">
+                    <h5 class="fw-bold mb-1">Műveletek</h5>
+                    <p class="small text-muted mb-0">A kiválasztott rekord kezelése.</p>
+                </div>
+                <div class="card-body p-4">
+                    @if (SelectedItem is not Room selected)
+                    {
+                        <p class="text-muted mb-0">Válassz ki egy rekordot a listából.</p>
+                    }
+                    else
+                    {
+                        <div class="fw-semibold">@selected.RoomName</div>
+                        <p class="small text-muted mb-1">@selected.Building / @selected.Floor · @selected.Capacity férőhely</p>
+                        <p class="small text-muted">@Names(selected.Equipments.Select(e => e.EquipmentName))</p>
+                        <div class="d-flex flex-wrap gap-2">
+                            <a class="btn btn-sm btn-outline-primary" href="@($"rooms/edit?roomid={selected.RoomId}")">Szerkesztés</a>
+                            <a class="btn btn-sm btn-outline-secondary" href="@($"rooms/details?roomid={selected.RoomId}")">Részletek</a>
+                            <a class="btn btn-sm btn-outline-danger" href="@($"rooms/delete?roomid={selected.RoomId}")">Törlés</a>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="ClearSelection">Mégse</button>
+                        </div>
+                    }
+                </div>
             </div>
         </div>
     </div>
 </div>
 
 @code {
-    private ApplicationDbContext context = default!;
+    private List<Room> Items = [];
+    private string SearchText = string.Empty;
+    private Guid? SelectedId;
+    private bool IsLoading;
+    private string? ErrorMessage;
+    private string BuildingFilter = string.Empty;
+    private string FloorFilter = string.Empty;
+    private string EquipmentFilter = string.Empty;
+    private IEnumerable<string> Buildings => Items.Select(room => room.Building).Distinct().OrderBy(value => value, StringComparer.CurrentCultureIgnoreCase);
+    private IEnumerable<string> Floors => Items.Select(room => room.Floor).Distinct().OrderBy(value => value, FloorOrdering.Ascending);
 
-    protected override void OnInitialized()
-    {
-        context = DbFactory.CreateDbContext();
-    }
+    private List<Room> FilteredItems => Items
+        .Where(item =>
+            Matches(item.RoomName, SearchText) &&
+            (BuildingFilter == "" || item.Building == BuildingFilter) &&
+            (FloorFilter == "" || item.Floor == FloorFilter) &&
+            (EquipmentFilter == "" || (EquipmentFilter == "yes" ? item.Equipments.Count > 0 : item.Equipments.Count == 0)))
+        .OrderBy(item => item.Building, StringComparer.CurrentCultureIgnoreCase).ThenBy(item => item.Floor, FloorOrdering.Ascending).ThenBy(item => item.RoomName, StringComparer.CurrentCultureIgnoreCase).ToList();
+    private Room? SelectedItem => FilteredItems.FirstOrDefault(item => item.RoomId == SelectedId);
 
-    public string GetEquipsments(Guid roomId)
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
     {
-        using var context = DbFactory.CreateDbContext();
-        Room? r = context.Rooms.Include(r=>r.Equipments).FirstOrDefault(r => r.RoomId == roomId);
-        if (r is null || r.Equipments.Count == 0)
+        if (IsLoading) return;
+        IsLoading = true;
+        ErrorMessage = null;
+        try
         {
-            return "Nincs eszköz";
-        }
+            await using var db = await DbFactory.CreateDbContextAsync();
+            Items = await db.Rooms.AsNoTracking().Include(room => room.Equipments).ToListAsync();
 
-        return string.Join(", ", r.Equipments.Select(e => e.EquipmentName)).TrimEnd();
+            if (SelectedItem is null) SelectedId = null;
+        }
+        catch (Exception exception)
+        {
+            Items = [];
+            SelectedId = null;
+            Logger.LogError(exception, "Nem sikerült betölteni az adminisztrációs listát.");
+            ErrorMessage = "Nem sikerült betölteni az adatokat. Próbáld újra.";
+        }
+        finally
+        {
+            IsLoading = false;
+        }
     }
 
-    public async ValueTask DisposeAsync() => await context.DisposeAsync();
+    private void SelectItem(Guid id) => SelectedId = id;
+    private void ClearSelection() => SelectedId = null;
+    private void ClearFilters()
+    {
+        SearchText = string.Empty;
+        BuildingFilter = FloorFilter = EquipmentFilter = string.Empty;
+        SelectedId = null;
+    }
+
+    private static bool Matches(string? value, string search) =>
+        string.IsNullOrWhiteSpace(search) || (value?.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase) ?? false);
+    private static string Names(IEnumerable<string> names)
+    {
+        string result = string.Join(", ", names.Distinct().OrderBy(name => name, StringComparer.CurrentCultureIgnoreCase));
+        return string.IsNullOrEmpty(result) ? "Nincs" : result;
+    }
 }
