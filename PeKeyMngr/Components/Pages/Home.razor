@@ -6,6 +6,7 @@
 @using Microsoft.EntityFrameworkCore
 @using PeKeyMngr.Data
 @using PeKeyMngr.Models
+@using PeKeyMngr.Components.Pages.ReportPages
 @rendermode InteractiveServer
 @inject NavigationManager Nav
 @inject IDbContextFactory<ApplicationDbContext> DbFactory
@@ -675,24 +676,94 @@
                 @* <!-- ÜZEMELTETÉSI IGAZGATÓ --> *@
                 @if (SelectedRole == "Üzemeltetési igazgató")
                 {
-                    <div class="col-12 col-md-6 col-xl-4">
-                        <div class="card h-100 shadow-sm border-0">
-                            <div class="card-body p-4">
-                                <p class="text-muted small mb-4">
-                                    A rendszer működésének, kihasználtságának és eseményeinek áttekintése.
-                                </p>
+                    <div class="col-12">
+                        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
+                            <div>
+                                <h4 class="fw-bold mb-1">Üzemeltetési áttekintés</h4>
+                                <p class="text-muted mb-0">A rendszer működésének és napi kihasználtságának áttekintése.</p>
+                            </div>
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                @if (LastDirectorDashboardUpdate is DateTime updated)
+                                {
+                                    <span class="text-muted small">Frissítve: @updated.ToString("yyyy.MM.dd. HH:mm:ss")</span>
+                                }
+                                <button type="button" class="btn btn-outline-secondary" @onclick="LoadDirectorDashboardAsync" disabled="@IsDirectorDashboardLoading">
+                                    @(IsDirectorDashboardLoading ? "Frissítés..." : "Adatok frissítése")
+                                </button>
+                            </div>
+                        </div>
 
-                                <div class="d-grid gap-2">
-                                    <a class="btn btn-outline-primary" href="/reports">Riportok megtekintése</a>
-                                    <span class="text-muted small text-center">
-                                        Audit logok – fejlesztés alatt
-                                    </span>
+                        @if (IsDirectorDashboardLoading)
+                        {
+                            <div class="alert alert-info" role="status">Statisztikák betöltése...</div>
+                        }
+                        else if (DirectorDashboardError is not null)
+                        {
+                            <div class="alert alert-danger" role="alert">@DirectorDashboardError</div>
+                        }
+                        else if (DirectorReport is TrafficReport report)
+                        {
+                            <div class="row g-3 mb-2">
+                                <div class="col-12 col-sm-6 col-xl-3">
+                                    <div class="card h-100 shadow-sm border-0 border-start border-primary border-3">
+                                        <div class="card-body">
+                                            <div class="text-muted small">Mai foglalások</div>
+                                            <div class="fs-4 fw-bold">@report.Reservations</div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="col-12 col-sm-6 col-xl-3">
+                                    <div class="card h-100 shadow-sm border-0 border-start border-success border-3">
+                                        <div class="card-body">
+                                            <div class="text-muted small">Kint lévő kulcsok</div>
+                                            <div class="fs-4 fw-bold">@report.KeysOut</div>
+                                            <div class="small text-muted">Jelenlegi állapot</div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="col-12 col-sm-6 col-xl-3">
+                                    <div class="card h-100 shadow-sm border-0 border-start border-danger border-3">
+                                        <div class="card-body">
+                                            <div class="text-muted small">Mai no-show foglalások</div>
+                                            <div class="fs-4 fw-bold @(report.NoShows > 0 ? "text-danger" : "")">@report.NoShows</div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="col-12 col-sm-6 col-xl-3">
+                                    <div class="card h-100 shadow-sm border-0 border-start border-secondary border-3">
+                                        <div class="card-body">
+                                            <div class="text-muted small">Mai foglalási kihasználtság</div>
+                                            <div class="fs-4 fw-bold">@(report.AverageUtilization.ToString("0.0", System.Globalization.CultureInfo.GetCultureInfo("hu-HU")))%</div>
+                                            <div class="small text-muted">No-show és karbantartás figyelembevételével</div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <p class="text-muted small mb-4">Napi adatok: @report.Start.ToString("yyyy.MM.dd.") · A kihasználtság nem tényleges jelenlétmérés.</p>
+                        }
+
+                        <div class="row g-3">
+                            <div class="col-12 col-md-6">
+                                <div class="card h-100 shadow-sm border-0">
+                                    <div class="card-body d-flex flex-column p-4">
+                                        <h5 class="fw-semibold">Riportok</h5>
+                                        <p class="text-muted small flex-grow-1">Forgalom, teremkihasználtság és foglalási statisztikák áttekintése.</p>
+                                        <a class="btn btn-outline-primary" href="/reports">Riportok megtekintése</a>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <div class="card h-100 shadow-sm border-0">
+                                    <div class="card-body d-flex flex-column p-4">
+                                        <h5 class="fw-semibold">Auditnapló</h5>
+                                        <p class="text-muted small flex-grow-1">A rendszerben végrehajtott műveletek és események visszakövetése.</p>
+                                        <a class="btn btn-outline-primary" href="/auditlogs">Auditnapló megtekintése</a>
+                                    </div>
                                 </div>
                             </div>
                         </div>
                     </div>
                 }
-
             </div>
         </div>
     </Authorized>
@@ -771,7 +842,6 @@
                     </div>
                 </div>
             </div>
-
         </div>
     </NotAuthorized>
 </AuthorizeView>
@@ -842,6 +912,13 @@
     private bool IsAdminDashboardLoading { get; set; }
     private string? AdminDashboardError { get; set; }
 
+    // Üzemeltetési igazgatói kezdőlap
+    private TrafficReport? DirectorReport { get; set; }
+    private DateTime? LastDirectorDashboardUpdate { get; set; }
+    private bool IsDirectorDashboardLoading { get; set; }
+    private string? DirectorDashboardError { get; set; }
+
+
     protected override async Task OnInitializedAsync()
     {
         if (AuthenticationStateTask is null)
@@ -892,6 +969,10 @@
         else if (ActualRole == "Adminisztrátor")
         {
             await LoadAdminDashboardAsync();
+        }
+        else if (ActualRole == "Üzemeltetési igazgató")
+        {
+            await LoadDirectorDashboardAsync();
         }
     }
 
@@ -959,6 +1040,35 @@
         if (row.EndTime <= now) return ("Lejárt", "bg-secondary");
         if (row.StartTime <= now) return ("Folyamatban", "bg-success");
         return ("Közelgő", "bg-primary");
+    }
+
+    private async Task LoadDirectorDashboardAsync()
+    {
+        if (ActualRole != "Üzemeltetési igazgató" || IsDirectorDashboardLoading)
+        {
+            return;
+        }
+
+        IsDirectorDashboardLoading = true;
+        DirectorDashboardError = null;
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            // A Riportok oldal meglévő napi, összes teremre vonatkozó számítása.
+            DirectorReport = await ReportQuery.GetAsync(db, DateTime.Today, weekly: false, roomId: null);
+            LastDirectorDashboardUpdate = DateTime.Now;
+        }
+        catch (Exception exception)
+        {
+            DirectorReport = null;
+            LastDirectorDashboardUpdate = null;
+            Logger.LogError(exception, "Failed to load operations director dashboard");
+            DirectorDashboardError = "Nem sikerült betölteni a statisztikákat. Próbálja újra.";
+        }
+        finally
+        {
+            IsDirectorDashboardLoading = false;
+        }
     }
 
     private async Task LoadAdminDashboardAsync()
