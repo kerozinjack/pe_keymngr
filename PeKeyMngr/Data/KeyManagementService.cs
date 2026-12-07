@@ -205,14 +205,14 @@ namespace PeKeyMngr.Data
                 return new(false, "A foglalás átvevője nem rendelkezik oktatói jogosultsággal.");
             }
 
-            if (reservation.RequestedBy.AuthorizationCode is null)
+            if (operatorUser.AuthorizationCode is null)
             {
-                return new(false, "Az oktatónak nincs beállított PIN kódja.");
+                return new(false, "A portásnak nincs beállított PIN kódja.");
             }
 
-            if (authorizationCode is null || authorizationCode != reservation.RequestedBy.AuthorizationCode)
+            if (authorizationCode is null || authorizationCode != operatorUser.AuthorizationCode)
             {
-                return new(false, "Hibás PIN kód.");
+                return new(false, "Hibás portási PIN kód.");
             }
 
             // Nincs időablakos tiltás: a létező foglalás kulcsa bármikor kiadható.

@@ -33,10 +33,10 @@ namespace PeKeyMngr.Data
             ApplicationUser admin = new ApplicationUser { Email = "admin@example.com", EmailConfirmed = true, UserName = "admin@example.com" };
             admin.Roles.Add(adminRole);
 
-            ApplicationUser teacher = new ApplicationUser { Email = "teacher@example.com", EmailConfirmed = true, UserName = "teacher@example.com", AuthorizationCode = 1234 };
+            ApplicationUser teacher = new ApplicationUser { Email = "teacher@example.com", EmailConfirmed = true, UserName = "teacher@example.com" };
             teacher.Roles.Add(teacherrole);
 
-            ApplicationUser janitor = new ApplicationUser { Email = "janitor@example.com", EmailConfirmed = true, UserName = "janitor@example.com" };
+            ApplicationUser janitor = new ApplicationUser { Email = "janitor@example.com", EmailConfirmed = true, UserName = "janitor@example.com", AuthorizationCode = 1234 };
             janitor.Roles.Add(janitorRole);
 
             ApplicationUser opDir = new ApplicationUser { Email = "director@example.com", EmailConfirmed = true, UserName = "director@example.com" };

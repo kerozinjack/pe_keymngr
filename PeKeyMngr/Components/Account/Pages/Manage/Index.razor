@@ -62,11 +62,11 @@
                                        class="text-danger small mt-1" />
                 </div>
 
-                @if (isTeacher)
+                @if (isJanitor)
                 {
                     <div class="mb-4">
                         <label for="Input.AuthorizationCode" class="form-label fw-semibold">
-                            Kulcsátvételi PIN kód (4 számjegy)
+                            Portási PIN-kód (4 számjegy)
                         </label>
                         <InputText @bind-Value="Input.AuthorizationCode"
                                    id="Input.AuthorizationCode"
@@ -95,7 +95,7 @@
     private ApplicationUser? user;
     private string? username;
     private string? phoneNumber;
-    private bool isTeacher;
+    private bool isJanitor;
 
     [CascadingParameter]
     private HttpContext HttpContext { get; set; } = default!;
@@ -117,9 +117,9 @@
         username = await UserManager.GetUserNameAsync(user);
         phoneNumber = await UserManager.GetPhoneNumberAsync(user);
         await using ApplicationDbContext db = await DbFactory.CreateDbContextAsync();
-        isTeacher = await db.Users
-            .AnyAsync(u => u.Id == user.Id && u.Roles.Any(r => r.RoleName == "teacher"));
-        if (isTeacher && HttpMethods.IsGet(HttpContext.Request.Method))
+        isJanitor = await db.Users
+            .AnyAsync(u => u.Id == user.Id && u.Roles.Any(r => r.RoleName == "janitor"));
+        if (isJanitor && HttpMethods.IsGet(HttpContext.Request.Method))
         {
             Input.AuthorizationCode = user.AuthorizationCode?.ToString("D4");
         }
@@ -145,7 +145,7 @@
             }
         }
 
-        if (isTeacher)
+        if (isJanitor)
         {
             int? newAuthorizationCode = string.IsNullOrWhiteSpace(Input.AuthorizationCode)
                 ? null
