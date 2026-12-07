@@ -3,6 +3,7 @@
 @using System.Data
 @using Microsoft.EntityFrameworkCore
 @using Microsoft.EntityFrameworkCore.Storage
+@using PeKeyMngr.Data
 @using PeKeyMngr.Models
 @inject IDbContextFactory<PeKeyMngr.Data.ApplicationDbContext> DbFactory
 @inject NavigationManager NavigationManager
@@ -68,20 +69,24 @@
                             </p>
                         </div>
 
-                        <div class="border rounded p-3">
-                            @foreach (KeyValuePair<Guid, string> kvp in rooms)
-                            {
-                                <div class="form-check mb-2">
-                                    <input type="checkbox"
-                                           id="@kvp.Key"
-                                           class="form-check-input"
-                                           disabled="@isSaving"
-                                           @onchange="args => ToggleRoom(kvp.Key, args)" />
-                                    <label for="@kvp.Key" class="form-check-label">
-                                        @kvp.Value
-                                    </label>
-                                </div>
-                            }
+                        <div class="border rounded p-3" style="max-height: 280px; overflow-y: auto;">
+                            <div class="row row-cols-1 row-cols-sm-2 row-cols-md-3 g-2">
+                                @foreach (KeyValuePair<Guid, string> kvp in rooms)
+                                {
+                                    <div class="col">
+                                        <div class="form-check">
+                                            <input type="checkbox"
+                                                   id="@kvp.Key"
+                                                   class="form-check-input"
+                                                   disabled="@isSaving"
+                                                   @onchange="args => ToggleRoom(kvp.Key, args)" />
+                                            <label for="@kvp.Key" class="form-check-label">
+                                                @kvp.Value
+                                            </label>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
                         </div>
                         <ValidationMessage For="() => MaintenanceWindow.AffectedRooms" class="text-danger" />
                         <ReservationConflictWarning Conflicts="conflicts" IsSaving="isSaving"
@@ -129,7 +134,9 @@
         editContext = new EditContext(MaintenanceWindow);
         validationMessages = new ValidationMessageStore(editContext);
         using var context = DbFactory.CreateDbContext();
-        rooms = context.Rooms.ToDictionary(k => k.RoomId, v => v.RoomName);
+        rooms = context.Rooms.AsNoTracking().ToList()
+            .OrderBy(r => r.Building).ThenBy(r => r.Floor, FloorOrdering.Ascending).ThenBy(r => r.RoomName)
+            .ToDictionary(k => k.RoomId, v => $"{v.RoomName} ({v.Building} / {v.Floor})");
     }
 
     private void ToggleRoom(Guid roomId, ChangeEventArgs args)

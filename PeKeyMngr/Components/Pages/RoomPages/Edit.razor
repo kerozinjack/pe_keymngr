@@ -75,7 +75,7 @@
                                 </p>
 
                                 <div class="row g-2">
-                                    @foreach (KeyValuePair<Guid, string> kvp in GetEquipments())
+                                    @foreach (KeyValuePair<Guid, string> kvp in AvailableEquipments)
                                     {
                                         <div class="col-12 col-sm-6">
                                             <div class="form-check border rounded p-3 ps-5 h-100">
@@ -119,45 +119,25 @@
     [SupplyParameterFromForm]
     private Room? Room { get; set; }
 
-    private List<Equipment> Equipments { get; set; } = new();
+    private Dictionary<Guid, string> AvailableEquipments { get; set; } = [];
+
+    private HashSet<Guid> SelectedEquipmentIds { get; set; } = [];
 
     private void ToggleEquipment(Guid equipmentId, ChangeEventArgs args)
     {
-        using var context = DbFactory.CreateDbContext();
-        Equipment? eq = context.Equipments.FirstOrDefault(e=>e.EquipmentId ==  equipmentId);
-        if (eq is null)
+        if (args.Value is true)
         {
-            return;
-        }
-
-        if (args.Value is bool and true)
-        {
-            if (!Equipments.Contains(eq))
-            {
-                Equipments.Add(eq);
-            }
+            SelectedEquipmentIds.Add(equipmentId);
         }
         else
         {
-            Equipments = Equipments.FindAll(e=>e.EquipmentId !=  equipmentId);
+            SelectedEquipmentIds.Remove(equipmentId);
         }
     }
 
     public bool IsEquippedWith(Guid equipmentId)
     {
-        using var context = DbFactory.CreateDbContext();
-        Room? ro = context.Rooms.Include(r => r.Equipments).FirstOrDefault(r => r.RoomId == RoomId);
-        if (ro is null)
-        {
-            return false;
-        }
-        return ro.Equipments.Any(e=>e.EquipmentId == equipmentId);
-    }
-
-    public Dictionary<Guid, string> GetEquipments()
-    {
-        using var context = DbFactory.CreateDbContext();
-        return context.Equipments.ToDictionary(e => e.EquipmentId, e => e.EquipmentName);
+        return SelectedEquipmentIds.Contains(equipmentId);
     }
 
     protected override async Task OnInitializedAsync()
@@ -168,7 +148,11 @@
         if (Room is null)
         {
             NavigationManager.NotFound();
+            return;
         }
+
+        AvailableEquipments = await context.Equipments.AsNoTracking().ToDictionaryAsync(e => e.EquipmentId, e => e.EquipmentName);
+        SelectedEquipmentIds = (await context.Rooms.AsNoTracking().Where(r => r.RoomId == RoomId).SelectMany(r => r.Equipments.Select(e => e.EquipmentId)).ToListAsync()).ToHashSet();
     }
 
     // To protect from overposting attacks, enable the specific properties you want to bind to.
@@ -177,13 +161,27 @@
     {
         using var context = DbFactory.CreateDbContext();
 
-        context.Attach(Room!).State = EntityState.Modified;
-        Room!.Equipments.Clear();
-        foreach (Equipment equipment in Equipments)
+        var existingRoom = await context.Rooms
+            .Include(r => r.Equipments)
+            .FirstOrDefaultAsync(m => m.RoomId == RoomId);
+
+        if (existingRoom is null)
         {
-            context.Attach(equipment).State = EntityState.Unchanged;
-            Room!.Equipments.Add(equipment);
+            NavigationManager.NotFound();
+            return;
         }
+
+        existingRoom.RoomName = Room!.RoomName;
+        existingRoom.Building = Room!.Building;
+        existingRoom.Floor = Room!.Floor;
+        existingRoom.Capacity = Room!.Capacity;
+
+        var equipments = await context.Equipments
+            .Where(e => SelectedEquipmentIds.Contains(e.EquipmentId))
+            .ToListAsync();
+
+        existingRoom.Equipments.Clear();
+        existingRoom.Equipments.AddRange(equipments);
 
         try
         {
@@ -191,7 +189,7 @@
         }
         catch (DbUpdateConcurrencyException)
         {
-            if (!RoomExists(Room!.RoomId))
+            if (!RoomExists(existingRoom.RoomId))
             {
                 NavigationManager.NotFound();
             }
