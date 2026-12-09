@@ -4,9 +4,11 @@
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.EntityFrameworkCore
 @using PeKeyMngr.Data
+@using PeKeyMngr.Services
 @attribute [Authorize(Policy = "CanAccessOperationsDirectorPages")]
 @inject IDbContextFactory<ApplicationDbContext> DbFactory
 @inject ILogger<Index> Logger
+@inject ReportArchive Archive
 
 <PageTitle>Riportok</PageTitle>
 
@@ -14,6 +16,31 @@
     <div class="mb-4">
         <h2 class="mb-1">Riportok</h2>
         <p class="text-muted mb-0">Forgalom és teremkihasználtság áttekintése.</p>
+    </div>
+
+    <div class="card shadow-sm mb-3">
+        <div class="card-body">
+            <h3 class="h5">Elkészült PDF riportok</h3>
+            <p class="text-muted">A korábbi napok és hónapok automatikusan elkészített riportjai.</p>
+            <button type="button" class="btn btn-outline-secondary mb-2" @onclick="LoadArchive">Lista frissítése</button>
+            @if (archiveError is not null)
+            {
+                <p class="text-danger" role="alert">@archiveError</p>
+            }
+            else if (archive.Count == 0)
+            {
+                <p class="text-muted mb-0">Még nincs elkészült PDF riport.</p>
+            }
+            else
+            {
+                <ul class="mb-0">
+                    @foreach (string name in archive)
+                    {
+                        <li><a href="@($"report-files/{name}")" target="_blank" rel="noopener noreferrer">@name</a></li>
+                    }
+                </ul>
+            }
+        </div>
     </div>
 
     <div class="card shadow-sm mb-3">
@@ -254,10 +281,28 @@
     private string? errorMessage;
     private List<ReportRoom> rooms = [];
     private TrafficReport? report;
+    private IReadOnlyList<string> archive = [];
+    private string? archiveError;
 
     protected override async Task OnInitializedAsync()
     {
+        LoadArchive();
         await LoadAsync();
+    }
+
+    private void LoadArchive()
+    {
+        try
+        {
+            archive = Archive.List();
+            archiveError = null;
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "Failed to load PDF report archive.");
+            archive = [];
+            archiveError = "Nem sikerült betölteni a PDF riportokat. Próbálja újra.";
+        }
     }
 
     private async Task ChangePeriodAsync(bool value)

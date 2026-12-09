@@ -17,8 +17,6 @@ namespace PeKeyMngr.Data
             ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
             UserManager<ApplicationUser> userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
 
-            await context.Database.MigrateAsync();
-
             if (await context.Users.AnyAsync())
             {
                 return;
@@ -52,8 +50,6 @@ namespace PeKeyMngr.Data
         {
             using IServiceScope? scope = services.CreateScope();
             ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-
-            await context.Database.MigrateAsync();
 
             if (await context.Users.AnyAsync())
             {
